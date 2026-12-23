@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { Redis } from '@upstash/redis'
+import { cleanPhone, talkVariables } from '../src/alimtalk.js'
 
 // ── 설정(환경변수) ──────────────────────────────────────────────
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin1234'
@@ -33,6 +34,8 @@ const COURSES = ['M1', 'M2', 'M3'] // 겨울 특강 반 (src/courses.js 와 동�
 const SUMMER_COURSES = ['1-B', '2-B'] // 지난 여름 특강 반 (기록 삭제 대상)
 const VOCAB_PASS = 80 // 단어시험 통과 기준 % (src/config.js 와 동일)
 
+const tKey = (course, name) => `talk:${course}:${encodeURIComponent(name)}` // 보낸 알림톡 기록(최근 10건)
+
 async function listKeys(prefix) {
   const db = getRedis()
   const keys = []
@@ -44,6 +47,43 @@ async function listKeys(prefix) {
   } while (cursor !== '0')
   return keys
 }
+
+// ── 솔라피 알림톡 (키는 환경변수에만 둔다) ──────────────────────
+const SOLAPI = {
+  key: process.env.SOLAPI_API_KEY || '',
+  secret: process.env.SOLAPI_API_SECRET || '',
+  pfId: process.env.SOLAPI_PFID || '',
+  templateId: process.env.SOLAPI_TPL_GRAMMAR || '',
+}
+const talkReady = () => Object.values(SOLAPI).every(Boolean)
+
+async function sendTalk(to, variables) {
+  const date = new Date().toISOString()
+  const salt = crypto.randomBytes(16).toString('hex')
+  const signature = crypto.createHmac('sha256', SOLAPI.secret).update(date + salt).digest('hex')
+  const res = await fetch('https://api.solapi.com/messages/v4/send', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `HMAC-SHA256 apiKey=${SOLAPI.key}, date=${date}, salt=${salt}, signature=${signature}`,
+    },
+    body: JSON.stringify({
+      message: { to, kakaoOptions: { pfId: SOLAPI.pfId, templateId: SOLAPI.templateId, variables, disableSms: true } },
+    }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.ok && !data.errorCode) return ''
+  return String(data.errorMessage || data.errorCode || res.status).slice(0, 200)
+}
+
+async function saveReport(html) {
+  const id = crypto.randomBytes(9).toString('hex')
+  // 6개월 뒤 자동 만료
+  await getRedis().set(`report:${id}`, { html, createdAt: new Date().toISOString() }, { ex: 60 * 60 * 24 * 180 })
+  return id
+}
+const reportError = (html) =>
+  typeof html !== 'string' || !html ? '레포트 내용이 없어요.' : html.length > 500000 ? '레포트 용량이 너무 커요.' : ''
 
 // ── 유틸 ────────────────────────────────────────────────────────
 function hmac(data) {
@@ -333,6 +373,7 @@ export default async function handler(req, res) {
           await db.del(scKey(course, name))
           await db.del(wKey(course, name))
           await db.del(vKey(course, name))
+          await db.del(tKey(course, name))
           return res.status(200).json({ ok: true })
         }
         const rec = await db.get(key)
@@ -426,17 +467,53 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, students: students.length, records: others.length })
       }
 
-      // ── 어드민: 전체 레포트 게시(카톡 링크용) ────────
+      // ── 어드민: 전체 레포트 게시(링크 복사용) ────────
       case 'save-report': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
-        const html = typeof body.html === 'string' ? body.html : ''
-        if (!html) return res.status(400).json({ error: '레포트 내용이 없어요.' })
-        if (html.length > 500000) return res.status(413).json({ error: '레포트 용량이 너무 커요.' })
+        const bad = reportError(body.html)
+        if (bad) return res.status(400).json({ error: bad })
+        return res.status(200).json({ ok: true, id: await saveReport(body.html) })
+      }
+
+      // ── 어드민: 학부모 번호·보낸 알림톡 기록 ─────────
+      case 'admin-talk': {
+        if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
         const db = getRedis()
-        const id = crypto.randomBytes(9).toString('hex')
-        // 6개월 뒤 자동 만료
-        await db.set(`report:${id}`, { html, createdAt: new Date().toISOString() }, { ex: 60 * 60 * 24 * 180 })
-        return res.status(200).json({ ok: true, id })
+        const rec = await db.get(sKey(body.course, body.name))
+        if (!rec) return res.status(404).json({ error: '학생을 찾을 수 없어요.' })
+        const sent = (await db.get(tKey(body.course, body.name))) || []
+        return res.status(200).json({ ok: true, ready: talkReady(), phone: rec.phone || '', sent })
+      }
+
+      // ── 어드민: 레포트를 알림톡으로 보내기 ───────────
+      case 'admin-send-talk': {
+        if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
+        const { course, name, html } = body
+        const bad = reportError(html)
+        if (bad) return res.status(400).json({ error: bad })
+        const to = cleanPhone(body.phone)
+        if (!to) return res.status(400).json({ error: '휴대폰 번호를 다시 확인해 주세요. (예: 010-1234-5678)' })
+        if (!talkReady()) return res.status(503).json({ error: '솔라피 설정이 아직 안 들어가 있어요.' })
+        const db = getRedis()
+        const rec = await db.get(sKey(course, name))
+        if (!rec) return res.status(404).json({ error: '학생을 찾을 수 없어요.' })
+        if (rec.phone !== to) await db.set(sKey(course, name), { ...rec, phone: to })
+        const code = await saveReport(html)
+        const f = body.fill || {}
+        let failed
+        try {
+          failed = await sendTalk(to, talkVariables({ name: rec.name, course: f.course, progress: f.progress, rate: f.rate, vocab: f.vocab, code }))
+        } catch {
+          // 응답을 못 받으면 이미 나갔을 수도 있다
+          return res.status(502).json({ error: '보냈는지 확인하지 못했어요. 다시 보내기 전에 솔라피 발송 내역을 확인해 주세요.' })
+        }
+        if (failed) {
+          await db.del(`report:${code}`)
+          return res.status(502).json({ error: `알림톡을 보내지 못했어요. (${failed})` })
+        }
+        const sent = [{ at: new Date().toISOString(), to }, ...((await db.get(tKey(course, name))) || [])].slice(0, 10)
+        await db.set(tKey(course, name), sent)
+        return res.status(200).json({ ok: true, sent })
       }
 
       default:

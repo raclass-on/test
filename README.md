@@ -6,7 +6,7 @@
 ## 화면
 
 - **학생**: 회차별 단어시험 · 문법 문제, 오답노트, 나의 성취도. 자기 반 내용만 보입니다.
-- **어드민**: 가입 승인, 학생 진도, 성취도 모음, 학부모 레포트(카톡·PDF), **단어 관리**, 여름 기록 삭제
+- **어드민**: 가입 승인, 학생 진도, 성취도 모음, 학부모 레포트(알림톡·PDF), **단어 관리**, 여름 기록 삭제
 
 ## 단어시험
 
@@ -35,6 +35,7 @@
 | `ADMIN_PASSWORD` | 어드민(선생님) 로그인 비밀번호 |
 | `AUTH_SECRET` | 세션 토큰 서명용 시크릿(랜덤 문자열) |
 | `RAGRAM_KV_REST_API_URL` / `RAGRAM_KV_REST_API_TOKEN` | Upstash Redis 연동값 (없으면 `KV_REST_API_*`, `UPSTASH_REDIS_REST_*` 순으로 사용) |
+| `SOLAPI_API_KEY` / `SOLAPI_API_SECRET` / `SOLAPI_PFID` / `SOLAPI_TPL_GRAMMAR` | 학부모 알림톡(솔라피) 키·채널·템플릿 번호. 넷 다 있어야 보내기 버튼이 켜진다. **Production 에만** 넣는다 |
 
 ## 개발
 

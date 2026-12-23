@@ -39,5 +39,7 @@ export const api = {
   adminWords: (adminToken) => call('admin-words', { adminToken }),
   adminSaveWords: (adminToken, course, unitId, words) => call('admin-save-words', { adminToken, course, unitId, words }),
   adminSummer: (adminToken, op) => call('admin-summer', { adminToken, op }),
+  adminTalk: (adminToken, course, name) => call('admin-talk', { adminToken, course, name }),
+  adminSendTalk: (adminToken, course, name, payload) => call('admin-send-talk', { adminToken, course, name, ...payload }),
   saveReport: (adminToken, html) => call('save-report', { adminToken, html }),
 }

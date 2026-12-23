@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { courses } from '../courses'
 import { api } from '../api'
-import { kakaoJsKey, siteInfo } from '../config'
+import { siteInfo } from '../config'
 import { vocabStatus } from '../vocab'
-import { shareSmart } from '../kakaoShare'
+import { cleanPhone, fmtPhone, talkPreview } from '../alimtalk'
 import Stars from './Stars'
 import WordEditor from './WordEditor'
 
@@ -409,7 +409,7 @@ function StudentReport({ selected, onBack, adminToken }) {
   const done = units.filter((u) => selected.scores[u.id]?.best) // 문법 문제를 끝낸 회차
   const vocabOf = (u) => selected.vocab?.[u.id]
   const pickable = units.filter((u) => selected.scores[u.id]?.best || vocabOf(u)?.best) // 문법·단어 중 하나라도 기록이 있는 회차
-  // 레포트/카톡에 넣을 유닛 선택 (기본: 완료한 유닛 전체)
+  // 레포트에 넣을 유닛 선택 (기본: 완료한 유닛 전체)
   const [picked, setPicked] = useState(() => new Set(pickable.map((u) => u.id)))
   // 선생님 메모(숙제·안내) — 레포트에 함께 실림
   const [memo, setMemo] = useState('')
@@ -464,33 +464,15 @@ function StudentReport({ selected, onBack, adminToken }) {
   const now = new Date()
   const dateStr = `${now.getFullYear()}. ${now.getMonth() + 1}. ${now.getDate()}.`
 
-  const shareText = () =>
-    [
-      '[레이첼영어학원] 문법특강수업',
-      `🎀${courseName(selected.course)} ${selected.name}학생 주간학습성취레포트`,
-      '',
-      ...chosen.flatMap((u) => {
-        const b = selected.scores[u.id].best
-        return [
-          `✅️ ${u.unit}회차 ${u.title}`,
-          `▪️객관식 : ${b.mc}/${b.mcTotal}`,
-          `▪️주관식 : ${b.sa}/${b.saTotal}`,
-          '',
-        ]
-      }),
-      ...(vocabChosen.length
-        ? ['📖 단어시험', ...vocabChosen.map((u) => `▪️${u.unit}회차 : ${vocabOf(u).best.correct}/${vocabOf(u).best.total} (${vocabStatus(vocabOf(u)).label})`), '']
-        : []),
-      `✔️문법 진행완료 ${done.length}/${units.length}회차`,
-      `✔️평균 정답률 : ${avgPct}%`,
-      `✔️종합 : ${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}`,
-      ...(memo.trim() ? ['', '📌 선생님 메모/숙제', memo.trim()] : []),
-    ].join('\n')
-
-  // 카톡 카드에 넣을 짧은 요약 (200자 제한)
-  const shareSummary = () =>
-    `[레이첼영어학원] 문법특강 · ${courseName(selected.course)} ${selected.name} 주간 레포트\n` +
-    `문법 완료 ${done.length}/${units.length}회차 · 평균 정답률 ${avgPct}% · 종합 ${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}`
+  // 알림톡 글에 들어가는 값
+  const passed = vocabChosen.filter((u) => vocabStatus(vocabOf(u)).key === 'pass').length
+  const talkFill = {
+    name: selected.name,
+    course: courseName(selected.course),
+    progress: `${done.length}/${units.length}회차 완료`,
+    rate: chosen.length ? `${avgPct}%` : '아직 없음',
+    vocab: vocabChosen.length ? `${vocabChosen.length}회 응시, ${passed}회 통과` : '아직 없음',
+  }
 
   // 웹에 게시할 "전체 레포트" HTML (버튼을 누르면 열림 — 잘림 없이 전체)
   const buildReportHtml = () => {
@@ -575,36 +557,58 @@ function StudentReport({ selected, onBack, adminToken }) {
 </div></body></html>`
   }
 
-  const share = async () => {
-    if (nothing) { alert('보낼 회차를 하나 이상 선택하세요.'); return }
-    // 1) 전체 레포트를 웹에 게시 → 공개 URL (실패해도 요약만이라도 공유되게 폴백)
-    let url = ''
+  // 학부모 알림톡
+  const [talk, setTalk] = useState(null) // { ready, sent }
+  const [phone, setPhone] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api.adminTalk(adminToken, selected.course, selected.name)
+      .then((r) => { if (alive) { setTalk(r); setPhone(fmtPhone(r.phone)) } })
+      .catch((e) => { if (alive) setTalk({ ready: false, sent: [], error: e.message }) })
+    return () => { alive = false }
+  }, [adminToken, selected.course, selected.name])
+
+  const sendTalk = async () => {
+    const to = cleanPhone(phone)
+    if (!to) { alert('휴대폰 번호를 다시 확인해 주세요. (예: 010-1234-5678)'); return }
+    if (!confirm(`${selected.name} 학생 학부모님(${fmtPhone(to)})께 알림톡을 보낼까요?`)) return
+    setBusy(true)
     try {
-      const { id } = await api.saveReport(adminToken, buildReportHtml())
-      if (id) url = `${window.location.origin}/report/${id}`
-    } catch { /* 게시 실패 → 링크 없이 전체 텍스트로 폴백 */ }
-    // 2) 카톡 카드(키 있으면) / 기기 공유 시트 / 복사
-    try {
-      const how = await shareSmart({
-        title: `${selected.name} 학생 주간학습성취레포트`,
-        text: url ? shareSummary() : shareText(),   // 링크 있으면 짧은 요약, 없으면 기존 전체 텍스트
-        linkUrl: url,
-        buttonTitle: '전체 레포트 보기',
-      }, kakaoJsKey)
-      if (how === 'copied') alert(url
-        ? '레포트 요약과 전체 레포트 링크를 복사했어요. 카톡 대화창에 붙여넣어 보내세요.'
-        : '레포트 내용을 복사했어요. 카톡 대화창에 붙여넣어 보내세요.')
+      const r = await api.adminSendTalk(adminToken, selected.course, selected.name, { phone: to, html: buildReportHtml(), fill: talkFill })
+      setTalk((t) => ({ ...t, sent: r.sent }))
+      alert('알림톡을 보냈어요.')
     } catch (e) {
-      if (e?.name !== 'AbortError') alert('공유 실패: ' + (e?.message || e))
+      alert(e.message)
+    } finally {
+      setBusy(false)
     }
   }
+
+  const copyTalk = async () => {
+    setBusy(true)
+    try {
+      const { id } = await api.saveReport(adminToken, buildReportHtml())
+      const text = talkPreview(talkFill).replace("'레포트 보기' 버튼을", '주소를') + `\n\n${window.location.origin}/report/${id}`
+      try {
+        await navigator.clipboard.writeText(text)
+        alert('글과 레포트 주소를 복사했어요. 카톡 대화창에 붙여 넣으세요.')
+      } catch {
+        prompt('아래 글을 복사해 주세요.', text)
+      }
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const sentAt = (iso) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
   return (
     <div className="report-page">
       <div className="report-actions no-print">
         <button className="btn btn-outline small" onClick={onBack}>← 뒤로</button>
         <button className="btn btn-primary small" disabled={nothing} onClick={() => window.print()}>🖨️ 인쇄 · PDF 저장</button>
-        <button className="btn btn-success small" disabled={nothing} onClick={share}>💬 카톡으로 공유</button>
       </div>
 
       <div className="unit-pick no-print">
@@ -651,8 +655,32 @@ function StudentReport({ selected, onBack, adminToken }) {
         </label>
       </div>
 
+      <div className="unit-pick no-print">
+        <div className="unit-pick-head">
+          <span className="unit-pick-title">학부모 알림톡</span>
+          <span className="muted small">{talk?.sent?.[0] ? `최근 보냄 ${sentAt(talk.sent[0].at)}` : '아직 안 보냄'}</span>
+        </div>
+        <pre className="talk-preview">{talkPreview(talkFill)}</pre>
+        <input
+          className="talk-phone"
+          type="tel"
+          inputMode="numeric"
+          aria-label="학부모 휴대폰 번호"
+          placeholder="학부모 휴대폰 번호 (예: 010-1234-5678)"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+        />
+        <div className="report-actions">
+          <button className="btn btn-success small" disabled={nothing || busy || !talk?.ready} onClick={sendTalk}>💬 알림톡 보내기</button>
+          <button className="btn btn-outline small" disabled={nothing || busy} onClick={copyTalk}>📋 글·주소 복사</button>
+        </div>
+        {talk && !talk.ready && (
+          <p className="muted small" style={{ margin: '8px 0 0' }}>{talk.error || '알림톡은 솔라피 설정이 끝나면 보낼 수 있어요. 그 전에는 글을 복사해 보내 주세요.'}</p>
+        )}
+      </div>
+
       <p className="admin-empty no-print" style={{ marginTop: 0 }}>
-        선택한 회차만 아래 레포트·PDF·카톡에 담겨요. 버튼을 누르면 인쇄창이 열리고, 프린터를 <b>‘PDF로 저장’</b>으로 선택하면 PDF로 저장됩니다.
+        선택한 회차만 아래 레포트·PDF·알림톡에 담겨요. 버튼을 누르면 인쇄창이 열리고, 프린터를 <b>‘PDF로 저장’</b>으로 선택하면 PDF로 저장됩니다.
       </p>
 
       <div className="report-doc" id="report-doc">
