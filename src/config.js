@@ -13,7 +13,7 @@ export const siteInfo = {
 // 카카오 개발자 앱의 "JavaScript 키"(브라우저 노출 정상인 공개 키).
 // 비우면 카톡 카드 없이 복사·기기공유로만 동작한다.
 // ※ 이 키를 쓰려면 카카오 앱 [제품 링크 관리]와 [JavaScript SDK 도메인] 두 곳에
-//    이 사이트 도메인(https://class-summer.vercel.app)을 등록해야 카드가 뜬다.
+//    이 사이트 도메인(https://ragram.vercel.app)을 등록해야 카드가 뜬다.
 //    (아래 값은 레이첼영어학원 카카오 앱의 공개 JS 키 — 별도 앱을 쓰려면 이 값만 교체)
 export const kakaoJsKey = 'c6f9a62b82d82f183410c261d7787377'
 
