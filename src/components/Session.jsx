@@ -5,7 +5,7 @@ import { addWrong, removeWrong } from '../wrongs'
 import { api } from '../api'
 
 function normalize(str) {
-  return String(str).trim().toLowerCase().replace(/\s+/g, ' ').replace(/[’‘]/g, "'")
+  return String(str).trim().toLowerCase().replace(/\s+/g, ' ').replace(/[’‘]/g, "'").replace(/[\s.,?!]+$/, '')
 }
 
 export default function Session({ unit, onDone, onExit, progressKey, student, review }) {
