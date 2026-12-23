@@ -26,6 +26,13 @@ const sKey = (course, name) => `student:${course}:${encodeURIComponent(name)}`
 const scKey = (course, name) => `scores:${course}:${encodeURIComponent(name)}`
 const wKey = (course, name) => `wrongs:${course}:${encodeURIComponent(name)}`
 
+const vKey = (course, name) => `vocab:${course}:${encodeURIComponent(name)}`
+const wordsKey = (course) => `words:${course}` // 회차별 단어 { [unitId]: [{ en, ko }] }
+
+const COURSES = ['M1', 'M2', 'M3'] // 겨울 특강 반 (src/courses.js 와 동일)
+const SUMMER_COURSES = ['1-B', '2-B'] // 지난 여름 특강 반 (기록 삭제 대상)
+const VOCAB_PASS = 80 // 단어시험 통과 기준 % (src/config.js 와 동일)
+
 async function listKeys(prefix) {
   const db = getRedis()
   const keys = []
@@ -71,9 +78,8 @@ const STAR_RULES = [
 const starsFor = (p) => (STAR_RULES.find((r) => p >= r.min) || { stars: 1 }).stars
 
 function todayStr() {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  // 서버는 UTC라 한국 날짜로 바꿔 기록한다
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
 // 게시된 레포트가 없을 때 보여줄 안내 페이지
@@ -163,6 +169,7 @@ export default async function handler(req, res) {
         const db = getRedis()
         const { course, name, password } = body
         if (!course || !name?.trim() || !password) return res.status(400).json({ error: '입력값이 부족해요.' })
+        if (!COURSES.includes(course)) return res.status(400).json({ error: '반을 다시 선택하세요.' })
         const key = sKey(course, name.trim())
         const existing = await db.get(key)
         if (existing) return res.status(409).json({ error: '이미 신청한 이름이에요. 로그인하거나 다른 이름을 쓰세요.' })
@@ -190,6 +197,8 @@ export default async function handler(req, res) {
           return res.status(200).json({ ok: false, status: rec.status }) // pending / rejected
         const scores = (await db.get(scKey(course, name.trim()))) || {}
         const wrongs = (await db.get(wKey(course, name.trim()))) || []
+        const vocab = (await db.get(vKey(course, name.trim()))) || {}
+        const words = (await db.get(wordsKey(course))) || {}
         return res.status(200).json({
           ok: true,
           status: 'approved',
@@ -197,6 +206,8 @@ export default async function handler(req, res) {
           name: rec.name,
           course,
           scores,
+          vocab,
+          words,
           wrongs: Array.isArray(wrongs) ? wrongs : [],
         })
       }
@@ -207,7 +218,8 @@ export default async function handler(req, res) {
         const auth = verifyToken(body.token)
         if (!auth) return res.status(401).json({ error: 'auth' })
         const scores = (await db.get(scKey(auth.course, auth.name))) || {}
-        return res.status(200).json({ ok: true, scores })
+        const vocab = (await db.get(vKey(auth.course, auth.name))) || {}
+        return res.status(200).json({ ok: true, scores, vocab, words: (await db.get(wordsKey(auth.course))) || {} })
       }
 
       // ── 학생: 점수 기록 ──────────────────────────────
@@ -232,6 +244,34 @@ export default async function handler(req, res) {
         }
         await db.set(key, scores)
         return res.status(200).json({ ok: true, percent, stars, unit: scores[unitId] })
+      }
+
+      // ── 학생: 단어시험 결과 기록 ─────────────────────
+      case 'vocab': {
+        const db = getRedis()
+        const auth = verifyToken(body.token)
+        if (!auth) return res.status(401).json({ error: 'auth' })
+        const { unitId, correct, total, retest, missed } = body
+        if (
+          typeof unitId !== 'string' || !Number.isInteger(correct) || !Number.isInteger(total) ||
+          total <= 0 || correct < 0 || correct > total || !Array.isArray(missed) || missed.length !== total - correct
+        )
+          return res.status(400).json({ error: 'bad vocab' })
+        const key = vKey(auth.course, auth.name)
+        const all = (await db.get(key)) || {}
+        const prev = all[unitId] || { best: null, passed: false, missed: [], attempts: [] }
+        const percent = Math.round((correct / total) * 100)
+        const date = todayStr()
+        // 재시험은 틀린 단어만 보므로 최고 점수·통과 여부는 바꾸지 않고, 남은 단어만 줄인다
+        const isBetter = !retest && (!prev.best || percent > prev.best.percent)
+        all[unitId] = {
+          best: isBetter ? { correct, total, percent, date } : prev.best,
+          passed: prev.passed || (!retest && percent >= VOCAB_PASS),
+          missed: missed.map((w) => String(w).slice(0, 80)).slice(0, 200),
+          attempts: [...prev.attempts, { date, correct, total, ...(retest ? { retest: true } : {}) }].slice(-50),
+        }
+        await db.set(key, all)
+        return res.status(200).json({ ok: true, unit: all[unitId] })
       }
 
       // ── 학생: 오답노트 조회 ──────────────────────────
@@ -292,6 +332,7 @@ export default async function handler(req, res) {
           await db.del(key)
           await db.del(scKey(course, name))
           await db.del(wKey(course, name))
+          await db.del(vKey(course, name))
           return res.status(200).json({ ok: true })
         }
         const rec = await db.get(key)
@@ -338,10 +379,51 @@ export default async function handler(req, res) {
           const rec = await db.get(k)
           if (!rec) continue
           const scores = (await db.get(scKey(rec.course, rec.name))) || {}
-          rows.push({ course: rec.course, name: rec.name, status: rec.status, scores })
+          const vocab = (await db.get(vKey(rec.course, rec.name))) || {}
+          rows.push({ course: rec.course, name: rec.name, status: rec.status, scores, vocab })
         }
         rows.sort((a, b) => (a.course + a.name < b.course + b.name ? -1 : 1))
         return res.status(200).json({ ok: true, rows })
+      }
+
+      // ── 어드민: 단어 목록 조회/저장 ─────────────────
+      case 'admin-words': {
+        if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
+        const db = getRedis()
+        const words = {}
+        for (const c of COURSES) Object.assign(words, (await db.get(wordsKey(c))) || {})
+        return res.status(200).json({ ok: true, words })
+      }
+      case 'admin-save-words': {
+        if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
+        const { course, unitId, words } = body
+        const ok =
+          COURSES.includes(course) && typeof unitId === 'string' && /^M[123]-\d\d$/.test(unitId) && unitId.startsWith(course) &&
+          Array.isArray(words) && words.length <= 200 &&
+          words.every((w) => typeof w?.en === 'string' && typeof w?.ko === 'string' && w.en.trim() && w.ko.trim() && w.en.length <= 80 && w.ko.length <= 200)
+        if (!ok) return res.status(400).json({ error: '단어 목록을 확인해 주세요. (한 회차에 200개까지)' })
+        const db = getRedis()
+        const all = (await db.get(wordsKey(course))) || {}
+        all[unitId] = words.map((w) => ({ en: w.en.trim(), ko: w.ko.trim() }))
+        if (all[unitId].length === 0) delete all[unitId]
+        await db.set(wordsKey(course), all)
+        return res.status(200).json({ ok: true, words: all[unitId] || [] })
+      }
+
+      // ── 어드민: 지난 여름 특강 기록 확인/삭제 ────────
+      case 'admin-summer': {
+        if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
+        const students = [], others = []
+        for (const c of SUMMER_COURSES) {
+          students.push(...(await listKeys(`student:${c}:`)))
+          others.push(...(await listKeys(`scores:${c}:`)), ...(await listKeys(`wrongs:${c}:`)))
+        }
+        if (body.op === 'delete') {
+          const db = getRedis()
+          // 학생 키를 마지막에 지워, 중간에 끊겨도 삭제 버튼이 다시 보이게 한다
+          for (const k of [...others, ...students]) await db.del(k)
+        }
+        return res.status(200).json({ ok: true, students: students.length, records: others.length })
       }
 
       // ── 어드민: 전체 레포트 게시(카톡 링크용) ────────

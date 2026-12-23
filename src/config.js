@@ -5,7 +5,7 @@
 
 export const siteInfo = {
   academy: '레이첼 영어학원',
-  title: '여름방학 문법 특강',
+  title: '겨울방학 문법 특강',
   subtitle: '반을 선택하고 이름·비밀번호로 로그인하세요',
 }
 
@@ -16,6 +16,9 @@ export const siteInfo = {
 //    이 사이트 도메인(https://class-summer.vercel.app)을 등록해야 카드가 뜬다.
 //    (아래 값은 레이첼영어학원 카카오 앱의 공개 JS 키 — 별도 앱을 쓰려면 이 값만 교체)
 export const kakaoJsKey = 'c6f9a62b82d82f183410c261d7787377'
+
+// 단어시험 통과 기준 (정답률 %) — 서버(api/index.js)와 동일하게 유지
+export const vocabPass = 80
 
 // 숙제 성취도 별점 기준 (정답률 %) — 서버와 동일하게 유지
 export const starRules = [

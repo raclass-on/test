@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "check": "node scripts/check-content.mjs",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"

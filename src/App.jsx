@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react'
 import Login from './components/Login'
 import UnitBoard from './components/UnitBoard'
 import Session from './components/Session'
+import VocabTest from './components/VocabTest'
 import ParentReport from './components/ParentReport'
 import WrongNote from './components/WrongNote'
 import AdminDashboard from './components/AdminDashboard'
-import { courses } from './grammarData'
+import { courses } from './courses'
 import { siteInfo } from './config'
 import { api } from './api'
 import { loadWrongs, mergeServer } from './wrongs'
@@ -15,10 +16,16 @@ const TABS = ['문제풀이', '오답노트', '나의 성취도']
 
 export default function App() {
   const [student, setStudent] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem('student')) || null } catch { return null }
+    try {
+      const s = JSON.parse(sessionStorage.getItem('student'))
+      return courses.some((c) => c.id === s?.courseId) ? s : null // 지난 특강 반으로 남은 로그인은 무시
+    } catch { return null }
   })
   const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem('adminToken') || null)
   const [records, setRecords] = useState(() => student?.scores || {})
+  const [vocab, setVocab] = useState(() => student?.vocab || {})
+  const [words, setWords] = useState(() => student?.words || {}) // 회차별 단어 (선생님이 입력)
+  const [vocabUnit, setVocabUnit] = useState(null) // { id, retest }
   const [tab, setTab] = useState('문제풀이')
   const [activeUnitId, setActiveUnitId] = useState(null)
   const [reviewUnit, setReviewUnit] = useState(null) // 오답 다시 풀기(합성 유닛)
@@ -29,7 +36,11 @@ export default function App() {
   // 로그인 상태면 최신 점수·오답노트 동기화 (기기가 바뀌어도 서버에서 받아옴)
   useEffect(() => {
     if (!student?.token) return
-    api.myScores(student.token).then((r) => r.scores && setRecords(r.scores)).catch(() => {})
+    api.myScores(student.token).then((r) => {
+      if (r.scores) setRecords(r.scores)
+      if (r.vocab) setVocab(r.vocab)
+      if (r.words) setWords(r.words)
+    }).catch(() => {})
     api.myWrongs(student.token).then((r) => {
       if (r.wrongs) {
         mergeServer(student.courseId, student.name, r.wrongs)
@@ -41,7 +52,7 @@ export default function App() {
   // 세션(문제풀이) 중 뒤로가기 처리 — 앱을 벗어나지 않고 유닛 목록으로 복귀시킨다.
   // (라우터가 없어 히스토리 항목이 하나뿐이라, 세션 중 폰 뒤로가기를 누르면
   //  사이트 자체를 벗어나 인앱 브라우저에서 흰 화면/먹통이 되던 문제 해결)
-  const inSessionKey = activeUnitId ? `unit:${activeUnitId}` : reviewUnit ? 'review' : null
+  const inSessionKey = activeUnitId ? `unit:${activeUnitId}` : reviewUnit ? 'review' : vocabUnit ? `vocab:${vocabUnit.id}` : null
   useEffect(() => {
     if (!inSessionKey) return
     // 세션 진입 시 히스토리 항목을 하나 쌓는다 → 뒤로가기가 이 항목을 소비하며 세션만 닫힘
@@ -51,6 +62,7 @@ export default function App() {
       closedByBack = true
       setActiveUnitId(null)
       setReviewUnit(null)
+      setVocabUnit(null)
     }
     window.addEventListener('popstate', onPop)
     return () => {
@@ -63,10 +75,12 @@ export default function App() {
   const loginStudent = (u) => {
     setStudent(u)
     setRecords(u.scores || {})
+    setVocab(u.vocab || {})
+    setWords(u.words || {})
     mergeServer(u.courseId, u.name, u.wrongs || []) // 서버에 쌓인 오답을 이 기기에 반영
     setWrongsVersion((v) => v + 1)
     sessionStorage.setItem('student', JSON.stringify(u))
-    setTab('문제풀이'); setActiveUnitId(null); setAutoLoggedOut(false)
+    setTab('문제풀이'); setActiveUnitId(null); setReviewUnit(null); setVocabUnit(null); setAutoLoggedOut(false)
   }
   const loginAdmin = (t) => {
     setAdminToken(t)
@@ -74,7 +88,7 @@ export default function App() {
     setAutoLoggedOut(false)
   }
   const logout = () => {
-    setStudent(null); setAdminToken(null); setActiveUnitId(null)
+    setStudent(null); setAdminToken(null); setActiveUnitId(null); setVocabUnit(null)
     sessionStorage.removeItem('student'); sessionStorage.removeItem('adminToken')
   }
 
@@ -86,7 +100,7 @@ export default function App() {
       clearTimeout(timer)
       timer = setTimeout(() => {
         setAutoLoggedOut(true)
-        setStudent(null); setAdminToken(null); setActiveUnitId(null)
+        setStudent(null); setAdminToken(null); setActiveUnitId(null); setVocabUnit(null)
         sessionStorage.removeItem('student'); sessionStorage.removeItem('adminToken')
       }, 5 * 60 * 1000)
     }
@@ -162,6 +176,12 @@ export default function App() {
     setReviewUnit({ id: 'REVIEW', title: '오답 다시 풀기', mc, sa })
   }
 
+  const activeVocab = vocabUnit && course.units.find((u) => u.id === vocabUnit.id)
+  const saveVocab = async (result) => {
+    const r = await api.vocab(student.token, { unitId: activeVocab.id, ...result })
+    setVocab((prev) => ({ ...prev, [activeVocab.id]: r.unit }))
+  }
+
   const onSessionDone = async (result) => {
     // 낙관적 반영 (중도 기록은 최고기록·별점을 갱신하지 않고 이력에만 남긴다)
     if (!result.partial) {
@@ -199,7 +219,7 @@ export default function App() {
         </div>
       </header>
 
-      {!activeUnit && !reviewUnit && (
+      {!activeUnit && !reviewUnit && !activeVocab && (
         <nav className="tabs">
           {TABS.map((t) => (
             <button key={t} className={`tab-btn ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{t}</button>
@@ -228,12 +248,21 @@ export default function App() {
             onExit={() => setActiveUnitId(null)}
             progressKey={`raclass-progress:${student.courseId}:${student.name}:${activeUnit.id}`}
           />
+        ) : activeVocab ? (
+          <VocabTest
+            key={activeVocab.id}
+            unit={activeVocab}
+            words={words[activeVocab.id]}
+            retestWords={vocabUnit.retest ? words[activeVocab.id].filter((w) => vocab[activeVocab.id]?.missed?.includes(w.en)) : null}
+            onSave={saveVocab}
+            onExit={() => setVocabUnit(null)}
+          />
         ) : tab === '문제풀이' ? (
-          <UnitBoard course={course} records={records} onStart={setActiveUnitId} />
+          <UnitBoard course={course} records={records} vocab={vocab} words={words} onStart={setActiveUnitId} onVocab={(id, retest) => setVocabUnit({ id, retest })} />
         ) : tab === '오답노트' ? (
           <WrongNote key={wrongsVersion} course={course} student={student} onReview={startReview} />
         ) : (
-          <ParentReport course={course} studentName={student.name} records={records} />
+          <ParentReport course={course} studentName={student.name} records={records} vocab={vocab} />
         )}
       </main>
     </div>

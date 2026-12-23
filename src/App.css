@@ -472,3 +472,18 @@ body {
   .main { padding: 10px 12px 20px; }
   .tabs { padding: 0 12px; }
 }
+
+/* ── 단어시험 · 회차 카드 ── */
+.unit-card { cursor: default; }
+.unit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.unit-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
+.vocab-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 700; background: #f3f4f6; color: #4b5563; }
+.vocab-tag.pass { background: #ccfbf1; color: #0f766e; }
+.vocab-tag.retry { background: #ffedd5; color: #c2410c; }
+.vocab-cell { font-size: .7rem; white-space: nowrap; margin-top: 2px; color: #0f766e; }
+.vocab-cell.retry { color: #c2410c; }
+.vocab-word { font-size: 1.6rem; font-weight: 800; text-align: center; margin: 14px 0 8px; overflow-wrap: anywhere; }
+.vocab-hint { text-align: center; color: #6b7280; margin-bottom: 14px; }
+.vocab-missed { list-style: none; margin: 12px 0; padding: 0; text-align: left; }
+.vocab-missed li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 4px; border-bottom: 1px solid #e5e7eb; }
+.prog-vocab { font-size: .88rem; margin: 6px 0; }

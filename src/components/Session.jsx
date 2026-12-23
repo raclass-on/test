@@ -164,7 +164,7 @@ export default function Session({ unit, onDone, onExit, progressKey, student, re
             : '오늘 점수가 기록되었어요. 복습하면 별점이 올라가요!'}
         </p>
         <div className="result-actions">
-          <button className="btn btn-outline" onClick={onExit}>{review ? '오답노트로' : '유닛 목록으로'}</button>
+          <button className="btn btn-outline" onClick={onExit}>{review ? '오답노트로' : '회차 목록으로'}</button>
         </div>
       </div>
     )

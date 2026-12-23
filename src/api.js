@@ -27,6 +27,7 @@ export const api = {
   login: (course, name, password) => call('login', { course, name, password }),
   myScores: (token) => call('my-scores', { token }),
   score: (token, payload) => call('score', { token, ...payload }),
+  vocab: (token, payload) => call('vocab', { token, ...payload }),
   myWrongs: (token) => call('my-wrongs', { token }),
   wrong: (token, op, item) => call('wrong', { token, op, item }),
   adminLogin: (password) => call('admin-login', { password }),
@@ -35,5 +36,8 @@ export const api = {
   adminSetPassword: (adminToken, course, name, newPassword) => call('admin-set-password', { adminToken, course, name, newPassword }),
   adminScores: (adminToken) => call('admin-scores', { adminToken }),
   adminWrongs: (adminToken, course, name) => call('admin-wrongs', { adminToken, course, name }),
+  adminWords: (adminToken) => call('admin-words', { adminToken }),
+  adminSaveWords: (adminToken, course, unitId, words) => call('admin-save-words', { adminToken, course, unitId, words }),
+  adminSummer: (adminToken, op) => call('admin-summer', { adminToken, op }),
   saveReport: (adminToken, html) => call('save-report', { adminToken, html }),
 }

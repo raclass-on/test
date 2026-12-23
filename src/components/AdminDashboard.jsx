@@ -1,9 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { courses } from '../grammarData'
+import { courses } from '../courses'
 import { api } from '../api'
-import { kakaoJsKey } from '../config'
+import { kakaoJsKey, siteInfo } from '../config'
+import { vocabStatus } from '../vocab'
 import { shareSmart } from '../kakaoShare'
 import Stars from './Stars'
+import WordEditor from './WordEditor'
 
 const courseName = (id) => courses.find((c) => c.id === id)?.name || id
 const unitsOf = (id) => courses.find((c) => c.id === id)?.units || []
@@ -27,6 +29,7 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
   const [rows, setRows] = useState([])
   const [selectedKey, setSelectedKey] = useState(null)
   const [courseFilter, setCourseFilter] = useState('all')
+  const [summer, setSummer] = useState(null) // 남아 있는 여름 특강 기록 { students, records }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showReport, setShowReport] = useState(false)
@@ -75,9 +78,11 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
   const refresh = useCallback(async () => {
     setLoading(true); setError('')
     try {
-      const [a, b] = await Promise.all([api.adminList(adminToken), api.adminScores(adminToken)])
-      setStudents(a.students || [])
-      setRows(b.rows || [])
+      const [a, b, c] = await Promise.all([api.adminList(adminToken), api.adminScores(adminToken), api.adminSummer(adminToken, 'count')])
+      const current = (s) => courses.some((x) => x.id === s.course) // 지난 특강 학생은 목록에서 뺀다
+      setStudents((a.students || []).filter(current))
+      setRows((b.rows || []).filter(current))
+      setSummer(c)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -94,6 +99,17 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
       await refresh()
     } catch (e) {
       alert(e.message)
+    }
+  }
+
+  const deleteSummer = async () => {
+    if (!confirm(`여름 특강 학생 ${summer.students}명의 계정·점수·오답을 모두 지울까요?\n지우면 되돌릴 수 없어요.`)) return
+    try {
+      const r = await api.adminSummer(adminToken, 'delete')
+      alert(`여름 특강 학생 ${r.students}명의 기록을 지웠어요.`)
+      await refresh()
+    } catch (e) {
+      alert('다 지우지 못했어요. 다시 눌러 주세요.\n' + e.message)
     }
   }
 
@@ -120,22 +136,32 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
   return (
     <div>
       <div className="admin-tabs">
-        {['승인 관리', '학생 진도', '성취도 모음'].map((t) => (
+        {['승인 관리', '학생 진도', '성취도 모음', '단어 관리'].map((t) => (
           <button key={t} className={`filter-btn ${tab === t ? 'active' : ''}`} onClick={() => { setTab(t); setSelectedKey(null) }}>{t}</button>
         ))}
         <button className="filter-btn" onClick={refresh}>새로고침 ⟳</button>
       </div>
 
-      <div className="admin-tabs" style={{ marginTop: -6 }}>
+      {tab !== '단어 관리' && <div className="admin-tabs" style={{ marginTop: -6 }}>
         <span className="course-filter-label">반</span>
         <button className={`chip ${courseFilter === 'all' ? 'active' : ''}`} onClick={() => { setCourseFilter('all'); setSelectedKey(null) }}>전체</button>
         {courses.map((c) => (
           <button key={c.id} className={`chip ${courseFilter === c.id ? 'active' : ''}`} onClick={() => { setCourseFilter(c.id); setSelectedKey(null) }}>{c.name}</button>
         ))}
-      </div>
+      </div>}
 
-      {tab === '승인 관리' ? (
+      {tab === '단어 관리' ? (
+        <WordEditor adminToken={adminToken} />
+      ) : tab === '승인 관리' ? (
         <div className="admin-section">
+          {summer && summer.students + summer.records > 0 && (
+            <div className="admin-row">
+              <div><b>여름 특강 기록</b> <span className="muted">· 학생 {summer.students}명이 남아 있어요</span></div>
+              <div className="admin-actions">
+                <button className="btn small btn-outline" onClick={deleteSummer}>여름 기록 전체 삭제</button>
+              </div>
+            </div>
+          )}
           <h3 className="admin-h">승인 대기 {pending.length > 0 && <span className="pill">{pending.length}</span>}</h3>
           {pending.length === 0 ? (
             <p className="admin-empty">대기 중인 신청이 없어요.</p>
@@ -214,7 +240,7 @@ function AchievementMatrix({ rows, onOpenStudent }) {
   return (
     <div className="admin-section">
       <p className="admin-empty" style={{ marginBottom: 4 }}>
-        각 칸은 유닛별 <b>최고 별점(0~5)</b>이에요. 이름을 누르면 상세 진도를 볼 수 있어요.
+        각 칸은 회차별 <b>문법 최고 별점(0~5)</b>과 <b>단어시험 결과</b>예요. 이름을 누르면 상세 진도를 볼 수 있어요.
       </p>
       {groups.map(({ course, students }) => {
         const units = course.units
@@ -227,7 +253,7 @@ function AchievementMatrix({ rows, onOpenStudent }) {
                   <tr>
                     <th className="matrix-name">학생</th>
                     {units.map((u) => (
-                      <th key={u.id} title={u.title}>U{u.unit}</th>
+                      <th key={u.id} title={u.title}>{u.unit}회</th>
                     ))}
                     <th>평균</th>
                     <th>완료</th>
@@ -249,6 +275,9 @@ function AchievementMatrix({ rows, onOpenStudent }) {
                               {best
                                 ? <span className={`cell-star s${best.stars}`}>{best.stars}★</span>
                                 : <span className="cell-none">·</span>}
+                              {r.vocab?.[u.id]?.best && (
+                                <div className={`vocab-cell ${vocabStatus(r.vocab[u.id]).key}`}>단어 {r.vocab[u.id].best.percent}%</div>
+                              )}
                             </td>
                           )
                         })}
@@ -286,33 +315,41 @@ function StudentProgress({ rows, selectedKey, onSelect, adminToken, showReport, 
     const done = units.filter((u) => selected.scores[u.id]?.best)
     const touched = units.filter((u) => {
       const r = selected.scores[u.id]
-      return r?.best || r?.attempts?.length
+      return r?.best || r?.attempts?.length || selected.vocab?.[u.id]?.best
     })
     return (
       <div className="admin-section">
         <button className="back-link" onClick={() => onSelect(null)}>← 학생 목록</button>
         <div className="score-card-head" style={{ marginTop: 6 }}>
           <div><b style={{ fontSize: '1.1rem' }}>{selected.name}</b> <span className="muted">· {courseName(selected.course)}</span></div>
-          <span className="muted small">학습 {done.length}/{units.length}유닛</span>
+          <span className="muted small">학습 {done.length}/{units.length}회차</span>
         </div>
         <button className="btn btn-primary small" style={{ alignSelf: 'flex-start' }} onClick={() => setShowReport(true)}>📄 종합 레포트 · PDF 저장</button>
         {touched.length === 0 ? (
-          <p className="admin-empty">아직 푼 유닛이 없어요.</p>
+          <p className="admin-empty">아직 기록이 없어요.</p>
         ) : (
           units.map((u) => {
-            const rec = selected.scores[u.id]
-            if (!rec?.best && !rec?.attempts?.length) return null
+            const rec = selected.scores[u.id] || {}
+            const v = selected.vocab?.[u.id]
+            if (!rec.best && !rec.attempts?.length && !v?.best) return null
             const attempts = [...(rec.attempts || [])].reverse() // 최신순
             return (
               <div key={u.id} className="prog-unit">
                 <div className="prog-unit-head">
-                  <span className="prog-unit-title">{u.title}</span>
+                  <span className="prog-unit-title">{u.unit}회차 {u.title}</span>
                   {rec.best ? (
                     <span className="muted small">최고 <Stars count={rec.best.stars} /></span>
                   ) : (
                     <span className="muted small">미완료</span>
                   )}
                 </div>
+                {v?.best && (
+                  <div className="prog-vocab">
+                    단어시험 최고 {v.best.correct}/{v.best.total} <span className={`vocab-tag ${vocabStatus(v).key}`}>{vocabStatus(v).label}</span>
+                    <span className="muted small"> 응시 {v.attempts.length}회 · 최근 {v.attempts[v.attempts.length - 1].date}</span>
+                    {v.missed.length > 0 && <div className="muted small">남은 단어: {v.missed.join(', ')}</div>}
+                  </div>
+                )}
                 <div className="prog-attempts">
                   {attempts.map((a, i) => {
                     const p = pct(a.mc, a.sa, a.mcTotal, a.saTotal)
@@ -351,9 +388,9 @@ function StudentProgress({ rows, selectedKey, onSelect, adminToken, showReport, 
             <div><b>{r.name}</b> <span className="muted">· {courseName(r.course)}</span></div>
             <div className="muted small">
               {done.length > 0 ? (
-                <>학습 {done.length}/{units.length}유닛 · 응시 {attemptCount}회 · <Stars count={avgStars} /></>
+                <>학습 {done.length}/{units.length}회차 · 응시 {attemptCount}회 · <Stars count={avgStars} /></>
               ) : attemptCount > 0 ? (
-                <>학습 0/{units.length}유닛 · 응시 {attemptCount}회</>
+                <>학습 0/{units.length}회차 · 응시 {attemptCount}회</>
               ) : (
                 '아직 기록 없음'
               )}
@@ -369,9 +406,11 @@ function StudentProgress({ rows, selectedKey, onSelect, adminToken, showReport, 
 // 학생 종합 성취 레포트 (인쇄 → 'PDF로 저장')
 function StudentReport({ selected, onBack, adminToken }) {
   const units = unitsOf(selected.course)
-  const done = units.filter((u) => selected.scores[u.id]?.best) // 기록이 있는(완료한) 유닛
+  const done = units.filter((u) => selected.scores[u.id]?.best) // 문법 문제를 끝낸 회차
+  const vocabOf = (u) => selected.vocab?.[u.id]
+  const pickable = units.filter((u) => selected.scores[u.id]?.best || vocabOf(u)?.best) // 문법·단어 중 하나라도 기록이 있는 회차
   // 레포트/카톡에 넣을 유닛 선택 (기본: 완료한 유닛 전체)
-  const [picked, setPicked] = useState(() => new Set(done.map((u) => u.id)))
+  const [picked, setPicked] = useState(() => new Set(pickable.map((u) => u.id)))
   // 선생님 메모(숙제·안내) — 레포트에 함께 실림
   const [memo, setMemo] = useState('')
   // 틀린 문제 포함 여부(기본 켜짐) + 서버에서 불러온 오답
@@ -390,11 +429,13 @@ function StudentReport({ selected, onBack, adminToken }) {
       if (n.has(id)) n.delete(id); else n.add(id)
       return n
     })
-  const allOn = done.length > 0 && done.every((u) => picked.has(u.id))
-  const toggleAll = () => setPicked(allOn ? new Set() : new Set(done.map((u) => u.id)))
+  const allOn = pickable.length > 0 && pickable.every((u) => picked.has(u.id))
+  const toggleAll = () => setPicked(allOn ? new Set() : new Set(pickable.map((u) => u.id)))
 
   // 실제로 레포트에 담을 유닛 (선택된 것만)
   const chosen = done.filter((u) => picked.has(u.id))
+  const vocabChosen = pickable.filter((u) => picked.has(u.id) && vocabOf(u)?.best)
+  const nothing = chosen.length + vocabChosen.length === 0
   const avgStars = chosen.length
     ? Math.round(chosen.reduce((s, u) => s + selected.scores[u.id].best.stars, 0) / chosen.length)
     : 0
@@ -426,18 +467,21 @@ function StudentReport({ selected, onBack, adminToken }) {
   const shareText = () =>
     [
       '[레이첼영어학원] 문법특강수업',
-      `🎀${selected.course} ${selected.name}학생 주간학습성취레포트`,
+      `🎀${courseName(selected.course)} ${selected.name}학생 주간학습성취레포트`,
       '',
       ...chosen.flatMap((u) => {
         const b = selected.scores[u.id].best
         return [
-          `✅️ ${u.title}`,
+          `✅️ ${u.unit}회차 ${u.title}`,
           `▪️객관식 : ${b.mc}/${b.mcTotal}`,
           `▪️주관식 : ${b.sa}/${b.saTotal}`,
           '',
         ]
       }),
-      `✔️진행완료 ${done.length}주 /${units.length}주 유닛`,
+      ...(vocabChosen.length
+        ? ['📖 단어시험', ...vocabChosen.map((u) => `▪️${u.unit}회차 : ${vocabOf(u).best.correct}/${vocabOf(u).best.total} (${vocabStatus(vocabOf(u)).label})`), '']
+        : []),
+      `✔️문법 진행완료 ${done.length}/${units.length}회차`,
       `✔️평균 정답률 : ${avgPct}%`,
       `✔️종합 : ${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}`,
       ...(memo.trim() ? ['', '📌 선생님 메모/숙제', memo.trim()] : []),
@@ -445,8 +489,8 @@ function StudentReport({ selected, onBack, adminToken }) {
 
   // 카톡 카드에 넣을 짧은 요약 (200자 제한)
   const shareSummary = () =>
-    `[레이첼영어학원] 문법특강 · ${selected.course} ${selected.name} 주간 레포트\n` +
-    `완료 ${done.length}/${units.length}유닛 · 평균 정답률 ${avgPct}% · 종합 ${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}`
+    `[레이첼영어학원] 문법특강 · ${courseName(selected.course)} ${selected.name} 주간 레포트\n` +
+    `문법 완료 ${done.length}/${units.length}회차 · 평균 정답률 ${avgPct}% · 종합 ${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}`
 
   // 웹에 게시할 "전체 레포트" HTML (버튼을 누르면 열림 — 잘림 없이 전체)
   const buildReportHtml = () => {
@@ -481,6 +525,16 @@ function StudentReport({ selected, onBack, adminToken }) {
     </div>`).join('')}`).join('')}
   </div>`
       : ''
+    const vocabHtml = vocabChosen.length
+      ? `<div style="background:#fff;padding:0 32px 20px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+    <div style="font-size:12px;color:#6b7280;font-weight:700;margin:14px 0;">단어시험</div>
+    ${vocabChosen.map((u) => {
+      const v = vocabOf(u)
+      const st = vocabStatus(v)
+      return `<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 16px;background:#f9fafb;border-radius:10px;margin-bottom:8px;font-size:13px;color:#1f2937;"><span>${u.unit}회차 (${esc(u.date)})</span><span>${v.best.correct}/${v.best.total} · <b style="color:${st.key === 'pass' ? '#0f766e' : '#c2410c'};">${st.label}</b></span></div>`
+    }).join('')}
+  </div>`
+      : ''
     const rows = chosen.map((u) => {
       const b = selected.scores[u.id].best
       const c = b.percent >= 75 ? '#0d9488' : b.percent >= 50 ? '#ea580c' : '#dc2626'
@@ -498,30 +552,31 @@ function StudentReport({ selected, onBack, adminToken }) {
 <body style="margin:0;padding:0;background:#eef2f7;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;">
 <div style="max-width:640px;margin:0 auto;padding:28px 16px;">
   <div style="background:#0f1f3d;border-radius:16px 16px 0 0;padding:32px;">
-    <div style="font-size:11px;letter-spacing:.15em;color:rgba(255,255,255,.45);text-transform:uppercase;margin-bottom:14px;">레이첼 영어학원 · 여름방학 문법 특강</div>
+    <div style="font-size:11px;letter-spacing:.15em;color:rgba(255,255,255,.45);text-transform:uppercase;margin-bottom:14px;">${esc(siteInfo.academy)} · ${esc(siteInfo.title)}</div>
     <div style="font-size:26px;font-weight:900;color:#fff;margin-bottom:6px;">${esc(selected.name)}</div>
     <div style="font-size:13px;color:rgba(255,255,255,.55);">${esc(courseName(selected.course))} · ${dateStr}</div>
   </div>
   <div style="background:#fff;padding:28px 32px 8px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
-      <div style="padding:14px;border-radius:10px;background:#e0e7ff;text-align:center;"><div style="font-size:22px;font-weight:900;color:#4f46e5;">${done.length}/${units.length}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">완료 유닛</div></div>
+      <div style="padding:14px;border-radius:10px;background:#e0e7ff;text-align:center;"><div style="font-size:22px;font-weight:900;color:#4f46e5;">${done.length}/${units.length}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">문법 완료 회차</div></div>
       <div style="padding:14px;border-radius:10px;background:#ccfbf1;text-align:center;"><div style="font-size:22px;font-weight:900;color:#0d9488;">${avgPct}%</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">평균 정답률</div></div>
       <div style="padding:14px;border-radius:10px;background:#fffbeb;text-align:center;"><div style="font-size:20px;font-weight:900;color:#b45309;">${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">종합 성취도</div></div>
     </div>
   </div>
-  <div style="background:#fff;padding:8px 32px 28px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">유닛별 성취</div>
+  ${chosen.length ? `<div style="background:#fff;padding:8px 32px 28px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+    <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">회차별 문법 성취</div>
     ${rows}
-  </div>
+  </div>` : ''}
+  ${vocabHtml}
   ${memoHtml}
   ${wrongHtml}
   <div style="background:#f9fafb;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:16px 32px;display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;"><span>레이첼 영어학원 · 문법 특강</span><span>${dateStr}</span></div>
-  <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:14px;">※ 점수는 각 유닛 최고 기록 기준입니다.</p>
+  <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:14px;">※ 점수는 각 회차 최고 기록 기준입니다.</p>
 </div></body></html>`
   }
 
   const share = async () => {
-    if (chosen.length === 0) { alert('보낼 유닛을 하나 이상 선택하세요.'); return }
+    if (nothing) { alert('보낼 회차를 하나 이상 선택하세요.'); return }
     // 1) 전체 레포트를 웹에 게시 → 공개 URL (실패해도 요약만이라도 공유되게 폴백)
     let url = ''
     try {
@@ -548,28 +603,29 @@ function StudentReport({ selected, onBack, adminToken }) {
     <div className="report-page">
       <div className="report-actions no-print">
         <button className="btn btn-outline small" onClick={onBack}>← 뒤로</button>
-        <button className="btn btn-primary small" disabled={chosen.length === 0} onClick={() => window.print()}>🖨️ 인쇄 · PDF 저장</button>
-        <button className="btn btn-success small" disabled={chosen.length === 0} onClick={share}>💬 카톡으로 공유</button>
+        <button className="btn btn-primary small" disabled={nothing} onClick={() => window.print()}>🖨️ 인쇄 · PDF 저장</button>
+        <button className="btn btn-success small" disabled={nothing} onClick={share}>💬 카톡으로 공유</button>
       </div>
 
       <div className="unit-pick no-print">
         <div className="unit-pick-head">
-          <span className="unit-pick-title">레포트에 넣을 유닛 선택 <span className="muted small">({chosen.length}/{done.length})</span></span>
-          {done.length > 0 && (
+          <span className="unit-pick-title">레포트에 넣을 회차 선택 <span className="muted small">({picked.size}/{pickable.length})</span></span>
+          {pickable.length > 0 && (
             <button className="link-btn" onClick={toggleAll}>{allOn ? '전체 해제' : '전체 선택'}</button>
           )}
         </div>
-        {done.length === 0 ? (
-          <p className="admin-empty" style={{ margin: 0 }}>아직 완료한 유닛이 없어요.</p>
+        {pickable.length === 0 ? (
+          <p className="admin-empty" style={{ margin: 0 }}>아직 기록이 있는 회차가 없어요.</p>
         ) : (
           <div className="unit-pick-list">
-            {done.map((u) => {
-              const b = selected.scores[u.id].best
+            {pickable.map((u) => {
+              const b = selected.scores[u.id]?.best
+              const v = vocabOf(u)?.best
               return (
                 <label key={u.id} className={`unit-pick-item ${picked.has(u.id) ? 'on' : ''}`}>
                   <input type="checkbox" checked={picked.has(u.id)} onChange={() => toggle(u.id)} />
-                  <span className="unit-pick-name">{u.title}</span>
-                  <span className="muted small">{b.percent}% · {'★'.repeat(b.stars)}</span>
+                  <span className="unit-pick-name">{u.unit}회차 {u.title}</span>
+                  <span className="muted small">{[b && `문법 ${b.percent}%`, v && `단어 ${v.percent}%`].filter(Boolean).join(' · ')}</span>
                 </label>
               )
             })}
@@ -596,7 +652,7 @@ function StudentReport({ selected, onBack, adminToken }) {
       </div>
 
       <p className="admin-empty no-print" style={{ marginTop: 0 }}>
-        선택한 유닛만 아래 레포트·PDF·카톡에 담겨요. 버튼을 누르면 인쇄창이 열리고, 프린터를 <b>‘PDF로 저장’</b>으로 선택하면 PDF로 저장됩니다.
+        선택한 회차만 아래 레포트·PDF·카톡에 담겨요. 버튼을 누르면 인쇄창이 열리고, 프린터를 <b>‘PDF로 저장’</b>으로 선택하면 PDF로 저장됩니다.
       </p>
 
       <div className="report-doc" id="report-doc">
@@ -611,14 +667,14 @@ function StudentReport({ selected, onBack, adminToken }) {
 
         <table className="report-doc-table">
           <thead>
-            <tr><th>유닛</th><th>객관식</th><th>주관식</th><th>정답률</th><th>별점</th><th>최근 응시</th></tr>
+            <tr><th>회차</th><th>객관식</th><th>주관식</th><th>정답률</th><th>별점</th><th>최근 응시</th></tr>
           </thead>
           <tbody>
             {chosen.map((u) => {
               const b = selected.scores[u.id].best
               return (
                 <tr key={u.id}>
-                  <td className="rd-unit">{u.title}</td>
+                  <td className="rd-unit">{u.unit}회차 {u.title}</td>
                   <td>{b.mc}/{b.mcTotal}</td>
                   <td>{b.sa}/{b.saTotal}</td>
                   <td>{b.percent}%</td>
@@ -628,13 +684,33 @@ function StudentReport({ selected, onBack, adminToken }) {
               )
             })}
             {chosen.length === 0 && (
-              <tr><td className="rd-unit rd-none" colSpan={6}>선택한 유닛이 없어요.</td></tr>
+              <tr><td className="rd-unit rd-none" colSpan={6}>선택한 문법 기록이 없어요.</td></tr>
             )}
           </tbody>
         </table>
 
+        {vocabChosen.length > 0 && (
+          <table className="report-doc-table">
+            <thead><tr><th>단어시험</th><th>점수</th><th>정답률</th><th>결과</th><th>날짜</th></tr></thead>
+            <tbody>
+              {vocabChosen.map((u) => {
+                const v = vocabOf(u)
+                return (
+                  <tr key={u.id}>
+                    <td className="rd-unit">{u.unit}회차</td>
+                    <td>{v.best.correct}/{v.best.total}</td>
+                    <td>{v.best.percent}%</td>
+                    <td>{vocabStatus(v).label}</td>
+                    <td>{v.best.date}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+
         <div className="report-doc-summary">
-          <div><span className="rd-label">진행 완료</span><span className="rd-val">{done.length} / {units.length} 유닛</span></div>
+          <div><span className="rd-label">진행 완료</span><span className="rd-val">문법 {done.length} / {units.length}회차</span></div>
           <div><span className="rd-label">평균 정답률</span><span className="rd-val">{avgPct}%</span></div>
           <div><span className="rd-label">종합 별점</span><span className="rd-val rd-star">{'★'.repeat(avgStars)}{'☆'.repeat(5 - avgStars)} <span style={{ color: '#111827' }}>({avgStars}/5)</span></span></div>
         </div>
@@ -668,7 +744,7 @@ function StudentReport({ selected, onBack, adminToken }) {
           </div>
         )}
 
-        <div className="report-doc-foot">※ 점수는 각 유닛 최고 기록 기준입니다. · 레이첼 영어학원</div>
+        <div className="report-doc-foot">※ 점수는 각 회차 최고 기록 기준입니다. · 레이첼 영어학원</div>
       </div>
     </div>
   )
