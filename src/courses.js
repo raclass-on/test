@@ -4,7 +4,6 @@
 //  단어시험 단어는 코드가 아니라 어드민 '단어 관리' 탭에서 넣고 서버(Redis)에 저장된다.
 // ============================================================================
 import { content } from './content/index.js'
-import { summerCourses } from './content/summerUnits.js'
 
 // 16회 수업일 (월·수·금)
 const DATES = [
@@ -14,7 +13,7 @@ const DATES = [
 
 const PLAN = [
   {
-    id: 'M1', name: '예비 중1', summer: '1-B',
+    id: 'M1', name: '예비 중1',
     titles: [
       'be동사', '일반동사 (의문문 포함)', '명령문', '조동사 must · should · can',
       '조동사 will (be going to)', '현재진행형', '과거시제', 'there is[are]',
@@ -23,7 +22,7 @@ const PLAN = [
     ],
   },
   {
-    id: 'M2', name: '예비 중2', summer: '2-B',
+    id: 'M2', name: '예비 중2',
     titles: [
       'to부정사의 형용사적 용법', '최상급', '접속사 if', '수동태',
       '주격 관계대명사', '5형식 동사', '현재완료', 'ask/tell/want + 목적어 + to부정사',
@@ -48,17 +47,15 @@ export const courses = PLAN.map((p) => ({
   units: p.titles.map((title, i) => {
     const no = i + 1
     const id = `${p.id}-${String(no).padStart(2, '0')}`
-    // 9~16회차는 여름 특강 1~8유닛과 같은 순서 → 새 문제가 들어올 때까지 여름 문제를 쓴다
-    const summer = no >= 9 ? summerCourses.find((c) => c.id === p.summer)?.units[no - 9] : null
     const c = content[id] || {}
     return {
       id,
       unit: no,
       date: DATES[i],
       title,
-      concept: c.concept ?? summer?.concept ?? '',
-      mc: c.mc ?? summer?.mc ?? [],
-      sa: c.sa ?? summer?.sa ?? [],
+      concept: c.concept ?? '',
+      mc: c.mc ?? [],
+      sa: c.sa ?? [],
     }
   }),
 }))
