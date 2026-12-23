@@ -135,30 +135,12 @@ export default async function handler(req, res) {
     } catch (e) {
       scanTest = 'ERROR: ' + String(e?.message || e)
     }
-    // 저장소 연결 정보가 두 벌이라 각각 확인한다 (주소·토큰은 내보내지 않고 오류 종류만)
-    const probe = async (url, token) => {
-      if (!url || !token) return '없음'
-      try {
-        const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: '["PING"]' })
-        return r.ok ? 'OK' : `HTTP ${r.status}`
-      } catch (e) {
-        return 'ERROR: ' + (e?.cause?.code || e?.name || 'unknown')
-      }
-    }
-    const stores = {
-      kv: await probe(process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN),
-      upstash: await probe(process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN),
-      // 비교용: 살아 있는 주소와 없는 주소에 접속했을 때의 결과
-      liveHost: await probe('https://upstash.com', 'x'),
-      missingHost: await probe('https://no-such-store-ragram-check.upstash.io', 'x'),
-    }
     return res.status(200).json({
       ok: true,
       hint: '이 화면이 보이면 /api 함수는 살아있어요.',
       env,
       redisTest,
       scanTest,
-      stores,
     })
   }
 
