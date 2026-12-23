@@ -5,9 +5,9 @@ import { Redis } from '@upstash/redis'
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin1234'
 const AUTH_SECRET = process.env.AUTH_SECRET || 'dev-secret-change-me'
 
-// Upstash 통합이 자동 생성한 KV_* 값을 우선 사용(정확). 없으면 UPSTASH_* 별칭.
-const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+// 겨울 저장소(RAGRAM_*)를 우선 사용. KV_*/UPSTASH_* 는 삭제된 여름 저장소 값이 남아 있을 수 있다.
+const REDIS_URL = process.env.RAGRAM_KV_REST_API_URL || process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
+const REDIS_TOKEN = process.env.RAGRAM_KV_REST_API_TOKEN || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
 
 // ── 저장소 (Upstash Redis, REST) — 필요할 때만 초기화(lazy) ─────
 // 모듈 최상단에서 new Redis()를 하면 환경변수 누락 시 함수 전체가
@@ -16,7 +16,7 @@ let _redis = null
 function getRedis() {
   if (_redis) return _redis
   if (!REDIS_URL || !REDIS_TOKEN) {
-    throw new Error('저장소(Redis) 환경변수가 설정되지 않았어요. UPSTASH_REDIS_REST_URL/TOKEN 또는 KV_REST_API_URL/TOKEN 을 확인하세요.')
+    throw new Error('저장소(Redis) 환경변수가 설정되지 않았어요. RAGRAM_KV_REST_API_URL/TOKEN 을 확인하세요.')
   }
   _redis = new Redis({ url: REDIS_URL, token: REDIS_TOKEN })
   return _redis
@@ -118,7 +118,7 @@ export default async function handler(req, res) {
       authSecret: AUTH_SECRET !== 'dev-secret-change-me' ? '설정됨(custom)' : '미설정(기본값)',
       redisUrl: REDIS_URL ? '있음' : '없음',
       redisToken: REDIS_TOKEN ? '있음' : '없음',
-      redisSource: process.env.KV_REST_API_URL ? 'KV_REST_API_*' : (process.env.UPSTASH_REDIS_REST_URL ? 'UPSTASH_*' : 'none'),
+      redisSource: process.env.RAGRAM_KV_REST_API_URL ? 'RAGRAM_*' : process.env.KV_REST_API_URL ? 'KV_REST_API_*' : (process.env.UPSTASH_REDIS_REST_URL ? 'UPSTASH_*' : 'none'),
     }
     let redisTest, scanTest
     try {

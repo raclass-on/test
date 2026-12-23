@@ -34,7 +34,7 @@
 |---|---|
 | `ADMIN_PASSWORD` | 어드민(선생님) 로그인 비밀번호 |
 | `AUTH_SECRET` | 세션 토큰 서명용 시크릿(랜덤 문자열) |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Upstash Redis 연동값 (별칭 `UPSTASH_REDIS_REST_URL` / `_TOKEN` 도 지원) |
+| `RAGRAM_KV_REST_API_URL` / `RAGRAM_KV_REST_API_TOKEN` | Upstash Redis 연동값 (없으면 `KV_REST_API_*`, `UPSTASH_REDIS_REST_*` 순으로 사용) |
 
 ## 개발
 
