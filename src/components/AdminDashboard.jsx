@@ -486,8 +486,8 @@ function StudentReport({ selected, onBack, adminToken }) {
     }
     // 선생님 메모(숙제·안내) 박스
     const memoHtml = memo.trim()
-      ? `<div style="background:#fff;padding:0 32px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px 16px;margin-bottom:6px;">
+      ? `<div style="background:#fff;padding:0 20px 6px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px 16px;">
       <div style="font-size:12px;font-weight:800;color:#b45309;margin-bottom:6px;">📌 선생님 메모 · 숙제 안내</div>
       <div style="font-size:13px;color:#374151;line-height:1.7;white-space:pre-wrap;">${esc(memo.trim())}</div>
     </div>
@@ -495,10 +495,10 @@ function StudentReport({ selected, onBack, adminToken }) {
       : ''
     // 틀린 문제 다시 보기 섹션
     const wrongHtml = showWrongs
-      ? `<div style="background:#fff;padding:8px 32px 28px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+      ? `<div style="background:#fff;padding:8px 20px 24px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
     <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">틀린 문제 다시 보기 · ${wrongTotal}문제</div>
     ${wrongByUnit.map((g) => `
-    <div style="font-size:13px;font-weight:800;color:#1f2937;margin:12px 0 8px;">${esc(g.unit.title)} <span style="color:#9ca3af;font-weight:600;">· ${g.items.length}문제</span></div>
+    <div style="font-size:13px;font-weight:800;color:#1f2937;margin:12px 0 8px;">${g.unit.unit}회차 ${esc(g.unit.title)} <span style="color:#9ca3af;font-weight:600;">· ${g.items.length}문제</span></div>
     ${g.items.map((it) => `<div style="padding:12px 14px;background:#f9fafb;border-radius:10px;margin-bottom:8px;border-left:4px solid #dc2626;">
       <div style="font-size:12px;color:#dc2626;font-weight:700;margin-bottom:4px;">${it.type === 'mc' ? '객관식' : '주관식'}</div>
       <div style="font-size:13px;color:#374151;line-height:1.6;">${qHtml(it.q)}</div>
@@ -508,7 +508,7 @@ function StudentReport({ selected, onBack, adminToken }) {
   </div>`
       : ''
     const vocabHtml = vocabChosen.length
-      ? `<div style="background:#fff;padding:0 32px 20px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+      ? `<div style="background:#fff;padding:0.1px 20px 20px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
     <div style="font-size:12px;color:#6b7280;font-weight:700;margin:14px 0;">단어시험</div>
     ${vocabChosen.map((u) => {
       const v = vocabOf(u)
@@ -522,7 +522,7 @@ function StudentReport({ selected, onBack, adminToken }) {
       const c = b.percent >= 75 ? '#0d9488' : b.percent >= 50 ? '#ea580c' : '#dc2626'
       return `<div style="padding:14px 16px;background:#f9fafb;border-radius:10px;margin-bottom:10px;border-left:4px solid ${c};">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-          <div style="font-size:14px;font-weight:600;color:#1f2937;">${esc(u.title)}</div>
+          <div style="font-size:14px;font-weight:600;color:#1f2937;">${u.unit}회차 ${esc(u.title)}</div>
           <div style="font-size:13px;font-weight:700;color:${c};">${'★'.repeat(b.stars)}${'☆'.repeat(5 - b.stars)}</div>
         </div>
         <div style="font-size:12px;color:#6b7280;margin-top:5px;">객관식 ${b.mc}/${b.mcTotal} · 주관식 ${b.sa}/${b.saTotal} · 정답률 ${b.percent}%</div>
@@ -533,26 +533,26 @@ function StudentReport({ selected, onBack, adminToken }) {
 <title>학습 레포트 - ${esc(selected.name)}</title></head>
 <body style="margin:0;padding:0;background:#eef2f7;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;">
 <div style="max-width:640px;margin:0 auto;padding:28px 16px;">
-  <div style="background:#0f1f3d;border-radius:16px 16px 0 0;padding:32px;">
+  <div style="background:#0f1f3d;border-radius:16px 16px 0 0;padding:28px 20px;">
     <div style="font-size:11px;letter-spacing:.15em;color:rgba(255,255,255,.45);text-transform:uppercase;margin-bottom:14px;">${esc(siteInfo.academy)} · ${esc(siteInfo.title)}</div>
     <div style="font-size:26px;font-weight:900;color:#fff;margin-bottom:6px;">${esc(selected.name)}</div>
     <div style="font-size:13px;color:rgba(255,255,255,.55);">${esc(courseName(selected.course))} · ${dateStr}</div>
   </div>
-  <div style="background:#fff;padding:28px 32px 8px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
-      <div style="padding:14px;border-radius:10px;background:#e0e7ff;text-align:center;"><div style="font-size:22px;font-weight:900;color:#4f46e5;">${done.length}/${units.length}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">문법 완료 회차</div></div>
-      <div style="padding:14px;border-radius:10px;background:#ccfbf1;text-align:center;"><div style="font-size:22px;font-weight:900;color:#0d9488;">${avgPct}%</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">평균 정답률</div></div>
-      <div style="padding:14px;border-radius:10px;background:#fffbeb;text-align:center;"><div style="font-size:20px;font-weight:900;color:#b45309;">${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">종합 성취도</div></div>
+  <div style="background:#fff;padding:20px 20px 8px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+      <div style="padding:14px 4px;border-radius:10px;background:#e0e7ff;text-align:center;"><div style="font-size:22px;font-weight:900;color:#4f46e5;">${done.length}/${units.length}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">문법 완료 회차</div></div>
+      <div style="padding:14px 4px;border-radius:10px;background:#ccfbf1;text-align:center;"><div style="font-size:22px;font-weight:900;color:#0d9488;">${avgPct}%</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">평균 정답률</div></div>
+      <div style="padding:14px 4px;border-radius:10px;background:#fffbeb;text-align:center;"><div style="font-size:16px;line-height:29px;font-weight:900;color:#b45309;">${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">종합 성취도</div></div>
     </div>
   </div>
-  ${chosen.length ? `<div style="background:#fff;padding:8px 32px 28px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
+  ${chosen.length ? `<div style="background:#fff;padding:8px 20px 24px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
     <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">회차별 문법 성취</div>
     ${rows}
   </div>` : ''}
   ${vocabHtml}
   ${memoHtml}
   ${wrongHtml}
-  <div style="background:#f9fafb;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:16px 32px;display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;"><span>레이첼 영어학원 · 문법 특강</span><span>${dateStr}</span></div>
+  <div style="background:#f9fafb;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:16px 20px;display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;"><span>레이첼 영어학원 · 문법 특강</span><span>${dateStr}</span></div>
   <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:14px;">※ 점수는 각 회차 최고 기록 기준입니다.</p>
 </div></body></html>`
   }
