@@ -23,8 +23,8 @@ async function call(action, payload = {}) {
 }
 
 export const api = {
-  signup: (course, name, password) => call('signup', { course, name, password }),
-  login: (course, name, password) => call('login', { course, name, password }),
+  signup: (payload) => call('signup', payload),
+  login: (course, id, password) => call('login', { course, id, password }),
   myScores: (token) => call('my-scores', { token }),
   score: (token, payload) => call('score', { token, ...payload }),
   vocab: (token, payload) => call('vocab', { token, ...payload }),
@@ -32,14 +32,14 @@ export const api = {
   wrong: (token, op, item) => call('wrong', { token, op, item }),
   adminLogin: (password) => call('admin-login', { password }),
   adminList: (adminToken) => call('admin-list', { adminToken }),
-  adminUpdate: (adminToken, course, name, op) => call('admin-update', { adminToken, course, name, op }),
-  adminSetPassword: (adminToken, course, name, newPassword) => call('admin-set-password', { adminToken, course, name, newPassword }),
+  adminUpdate: (adminToken, course, id, op) => call('admin-update', { adminToken, course, id, op }),
+  adminSetPassword: (adminToken, course, id, newPassword) => call('admin-set-password', { adminToken, course, id, newPassword }),
   adminScores: (adminToken) => call('admin-scores', { adminToken }),
-  adminWrongs: (adminToken, course, name) => call('admin-wrongs', { adminToken, course, name }),
+  adminWrongs: (adminToken, course, id) => call('admin-wrongs', { adminToken, course, id }),
   adminWords: (adminToken) => call('admin-words', { adminToken }),
   adminSaveWords: (adminToken, course, unitId, words) => call('admin-save-words', { adminToken, course, unitId, words }),
   adminSummer: (adminToken, op) => call('admin-summer', { adminToken, op }),
-  adminTalk: (adminToken, course, name) => call('admin-talk', { adminToken, course, name }),
-  adminSendTalk: (adminToken, course, name, payload) => call('admin-send-talk', { adminToken, course, name, ...payload }),
+  adminTalk: (adminToken, course, id) => call('admin-talk', { adminToken, course, id }),
+  adminSendTalk: (adminToken, course, id, payload) => call('admin-send-talk', { adminToken, course, id, ...payload }),
   saveReport: (adminToken, html) => call('save-report', { adminToken, html }),
 }

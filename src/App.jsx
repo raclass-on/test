@@ -18,7 +18,7 @@ export default function App() {
   const [student, setStudent] = useState(() => {
     try {
       const s = JSON.parse(sessionStorage.getItem('student'))
-      return courses.some((c) => c.id === s?.courseId) ? s : null // 지난 특강 반으로 남은 로그인은 무시
+      return s?.id && courses.some((c) => c.id === s.courseId) ? s : null // 지난 특강 반으로 남은 로그인은 무시
     } catch { return null }
   })
   const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem('adminToken') || null)
@@ -43,11 +43,11 @@ export default function App() {
     }).catch(() => {})
     api.myWrongs(student.token).then((r) => {
       if (r.wrongs) {
-        mergeServer(student.courseId, student.name, r.wrongs)
+        mergeServer(student.courseId, student.id, r.wrongs)
         setWrongsVersion((v) => v + 1)
       }
     }).catch(() => {})
-  }, [student?.token, student?.courseId, student?.name])
+  }, [student?.token, student?.courseId, student?.id])
 
   // 세션(문제풀이) 중 뒤로가기 처리 — 앱을 벗어나지 않고 유닛 목록으로 복귀시킨다.
   // (라우터가 없어 히스토리 항목이 하나뿐이라, 세션 중 폰 뒤로가기를 누르면
@@ -77,7 +77,7 @@ export default function App() {
     setRecords(u.scores || {})
     setVocab(u.vocab || {})
     setWords(u.words || {})
-    mergeServer(u.courseId, u.name, u.wrongs || []) // 서버에 쌓인 오답을 이 기기에 반영
+    mergeServer(u.courseId, u.id, u.wrongs || []) // 서버에 쌓인 오답을 이 기기에 반영
     setWrongsVersion((v) => v + 1)
     sessionStorage.setItem('student', JSON.stringify(u))
     setTab('문제풀이'); setActiveUnitId(null); setReviewUnit(null); setVocabUnit(null); setAutoLoggedOut(false)
@@ -161,7 +161,7 @@ export default function App() {
 
   // 오답노트의 틀린 문제만 모아 합성 유닛을 만들어 복습 세션 시작
   const startReview = () => {
-    const wrongs = loadWrongs(student.courseId, student.name)
+    const wrongs = loadWrongs(student.courseId, student.id)
     const mc = [], sa = []
     wrongs.forEach((w) => {
       const u = course.units.find((x) => x.id === w.unitId)
@@ -237,7 +237,7 @@ export default function App() {
             student={student}
             onDone={() => {}}
             onExit={() => setReviewUnit(null)}
-            progressKey={`raclass-review:${student.courseId}:${student.name}`}
+            progressKey={`raclass-review:${student.courseId}:${student.id}`}
           />
         ) : activeUnit ? (
           <Session
@@ -246,7 +246,7 @@ export default function App() {
             student={student}
             onDone={onSessionDone}
             onExit={() => setActiveUnitId(null)}
-            progressKey={`raclass-progress:${student.courseId}:${student.name}:${activeUnit.id}`}
+            progressKey={`raclass-progress:${student.courseId}:${student.id}:${activeUnit.id}`}
           />
         ) : activeVocab ? (
           <VocabTest

@@ -16,7 +16,7 @@ function QText({ q }) {
 
 export default function WrongNote({ course, student, onReview }) {
   // 마운트 시 localStorage에서 최신 오답을 읽는다 (복습 후 돌아오면 자동 갱신)
-  const [wrongs, setWrongs] = useState(() => loadWrongs(student.courseId, student.name))
+  const [wrongs, setWrongs] = useState(() => loadWrongs(student.courseId, student.id))
 
   // 오답을 유닛별로 묶고 실제 문제로 해석
   const byUnit = course.units
@@ -42,7 +42,7 @@ export default function WrongNote({ course, student, onReview }) {
 
   const clearAll = () => {
     if (!confirm('오답노트를 전부 비울까요? (모든 기기에서 지워져요)')) return
-    clearWrongs(student.courseId, student.name)
+    clearWrongs(student.courseId, student.id)
     if (student.token) api.wrong(student.token, 'clear').catch(() => {})
     setWrongs([])
   }

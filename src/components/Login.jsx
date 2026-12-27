@@ -2,11 +2,15 @@ import { useState } from 'react'
 import { courses } from '../courses'
 import { siteInfo } from '../config'
 import { api } from '../api'
+import { cleanPhone, fmtPhone } from '../alimtalk'
+import { ID_HINT, parseId } from '../studentId'
 
 export default function Login({ onLogin, onAdmin }) {
   const [mode, setMode] = useState('login') // 'login' | 'signup'
   const [courseId, setCourseId] = useState('')
-  const [name, setName] = useState('')
+  const [id, setId] = useState('')
+  const [studentPhone, setStudentPhone] = useState('')
+  const [phone, setPhone] = useState('') // 부모님 번호
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -20,18 +24,23 @@ export default function Login({ onLogin, onAdmin }) {
     e.preventDefault()
     setError(''); setNotice('')
     if (!courseId) return setError('반을 선택하세요.')
-    if (!name.trim()) return setError('이름을 입력하세요.')
+    const who = parseId(id)
+    if (!who) return setError(`아이디를 확인해 주세요. ${ID_HINT}`)
+    if (mode === 'signup') {
+      if (!cleanPhone(studentPhone)) return setError('학생 전화번호를 확인해 주세요. (예: 010-1234-5678)')
+      if (!cleanPhone(phone)) return setError('부모님 전화번호를 확인해 주세요. (예: 010-1234-5678)')
+    }
     if (!password) return setError('비밀번호를 입력하세요.')
     setBusy(true)
     try {
       if (mode === 'signup') {
-        await api.signup(courseId, name.trim(), password)
-        setNotice('가입 신청 완료! 선생님이 승인하면 로그인할 수 있어요. 👌')
-        setMode('login'); setPassword('')
+        await api.signup({ course: courseId, id: who.id, password, studentPhone, phone })
+        setNotice(`가입 신청 완료! 선생님이 승인하면 아이디 ${who.id}(으)로 로그인할 수 있어요. 👌`)
+        setMode('login'); setPassword(''); setStudentPhone(''); setPhone('')
       } else {
-        const res = await api.login(courseId, name.trim(), password)
+        const res = await api.login(courseId, who.id, password)
         if (res.ok) {
-          onLogin({ courseId, name: res.name, token: res.token, scores: res.scores || {}, vocab: res.vocab || {}, words: res.words || {}, wrongs: res.wrongs || [] })
+          onLogin({ courseId, id: res.id, name: res.name, token: res.token, scores: res.scores || {}, vocab: res.vocab || {}, words: res.words || {}, wrongs: res.wrongs || [] })
         } else if (res.status === 'pending') {
           setError('아직 승인 대기 중이에요. 선생님 승인 후 로그인해 주세요.')
         } else if (res.status === 'rejected') {
@@ -91,7 +100,7 @@ export default function Login({ onLogin, onAdmin }) {
       <form className="login-card" onSubmit={submit}>
         <div className="login-emoji">📚</div>
         <h2>{mode === 'login' ? '오늘의 문법 연습' : '회원가입 신청'}</h2>
-        <p className="login-desc">{siteInfo.subtitle}</p>
+        <p className="login-desc">{mode === 'login' ? siteInfo.subtitle : '신청하면 선생님이 확인하고 승인해요'}</p>
 
         <div className="seg">
           <button type="button" className={`seg-btn ${mode === 'login' ? 'active' : ''}`} onClick={() => { setMode('login'); setError(''); setNotice('') }}>로그인</button>
@@ -107,11 +116,19 @@ export default function Login({ onLogin, onAdmin }) {
           ))}
         </div>
 
-        <label className="field-label">이름</label>
-        <input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="이름을 입력하세요" />
+        <label className="field-label" htmlFor="login-id">아이디</label>
+        <input id="login-id" className="text-input" value={id} onChange={(e) => setId(e.target.value)} placeholder="예: 이가람2014" autoComplete="username" />
+        <p className="field-hint">한글 이름 + 태어난 해 (띄어쓰기 없이)</p>
 
-        <label className="field-label">비밀번호</label>
-        <input className="text-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'signup' ? '사용할 비밀번호' : '비밀번호'} />
+        {mode === 'signup' && (
+          <>
+            <PhoneField id="phone-student" label="학생 전화번호" value={studentPhone} onChange={setStudentPhone} hint="학생 휴대폰이 없으면 부모님 번호를 적어 주세요" />
+            <PhoneField id="phone-parent" label="부모님 전화번호" value={phone} onChange={setPhone} hint="학습 레포트를 받으실 번호예요" />
+          </>
+        )}
+
+        <label className="field-label" htmlFor="login-pw">비밀번호</label>
+        <input id="login-pw" className="text-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'signup' ? '사용할 비밀번호' : '비밀번호'} />
 
         {error && <div className="login-error">{error}</div>}
         {notice && <div className="login-notice">{notice}</div>}
@@ -125,5 +142,18 @@ export default function Login({ onLogin, onAdmin }) {
         </button>
       </form>
     </div>
+  )
+}
+
+function PhoneField({ id, label, value, onChange, hint }) {
+  return (
+    <>
+      <label className="field-label" htmlFor={id}>{label}</label>
+      <input
+        id={id} className="text-input" type="tel" inputMode="tel" autoComplete="off" placeholder="010-1234-5678"
+        value={value} onChange={(e) => onChange(e.target.value)} onBlur={() => onChange(fmtPhone(cleanPhone(value)) || value)}
+      />
+      <p className="field-hint">{hint}</p>
+    </>
   )
 }

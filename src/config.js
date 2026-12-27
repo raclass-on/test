@@ -6,7 +6,7 @@
 export const siteInfo = {
   academy: '레이첼 영어학원',
   title: '겨울방학 문법 특강',
-  subtitle: '반을 선택하고 이름·비밀번호로 로그인하세요',
+  subtitle: '반을 선택하고 아이디·비밀번호로 로그인하세요',
 }
 
 // 단어시험 통과 기준 (정답률 %) — 서버(api/index.js)와 동일하게 유지

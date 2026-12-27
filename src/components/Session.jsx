@@ -86,11 +86,11 @@ export default function Session({ unit, onDone, onExit, progressKey, student, re
     if (student) {
       const ref = { unitId: q.uid, type: q.type, no: q.oNo }
       if (ok) {
-        removeWrong(student.courseId, student.name, ref)
+        removeWrong(student.courseId, student.id, ref)
         if (student.token) api.wrong(student.token, 'remove', ref).catch(() => {})
       } else {
         const item = { ...ref, given: isMc ? selected : input }
-        addWrong(student.courseId, student.name, item)
+        addWrong(student.courseId, student.id, item)
         if (student.token) api.wrong(student.token, 'add', item).catch(() => {})
       }
     }

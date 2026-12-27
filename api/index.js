@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { Redis } from '@upstash/redis'
 import { cleanPhone, talkVariables } from '../src/alimtalk.js'
+import { ID_HINT, parseId } from '../src/studentId.js'
 
 // ── 설정(환경변수) ──────────────────────────────────────────────
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin1234'
@@ -23,18 +24,18 @@ function getRedis() {
   return _redis
 }
 
-const sKey = (course, name) => `student:${course}:${encodeURIComponent(name)}`
-const scKey = (course, name) => `scores:${course}:${encodeURIComponent(name)}`
-const wKey = (course, name) => `wrongs:${course}:${encodeURIComponent(name)}`
+const sKey = (course, id) => `student:${course}:${encodeURIComponent(id)}`
+const scKey = (course, id) => `scores:${course}:${encodeURIComponent(id)}`
+const wKey = (course, id) => `wrongs:${course}:${encodeURIComponent(id)}`
 
-const vKey = (course, name) => `vocab:${course}:${encodeURIComponent(name)}`
+const vKey = (course, id) => `vocab:${course}:${encodeURIComponent(id)}`
 const wordsKey = (course) => `words:${course}` // 회차별 단어 { [unitId]: [{ en, ko }] }
 
 const COURSES = ['M1', 'M2', 'M3'] // 겨울 특강 반 (src/courses.js 와 동일)
 const SUMMER_COURSES = ['1-B', '2-B'] // 지난 여름 특강 반 (기록 삭제 대상)
 const VOCAB_PASS = 80 // 단어시험 통과 기준 % (src/config.js 와 동일)
 
-const tKey = (course, name) => `talk:${course}:${encodeURIComponent(name)}` // 보낸 알림톡 기록(최근 10건)
+const tKey = (course, id) => `talk:${course}:${encodeURIComponent(id)}` // 보낸 알림톡 기록(최근 10건)
 
 async function listKeys(prefix) {
   const db = getRedis()
@@ -92,14 +93,14 @@ function hmac(data) {
 function hashPw(pw, salt) {
   return crypto.createHash('sha256').update(`${salt}:${pw}`).digest('hex')
 }
-function makeToken(course, name) {
-  const body = `${course}|${name}`
+function makeToken(course, id) {
+  const body = `${course}|${id}`
   return Buffer.from(`${body}|${hmac(body)}`).toString('base64url')
 }
 function verifyToken(t) {
   try {
-    const [course, name, sig] = Buffer.from(t, 'base64url').toString('utf8').split('|')
-    if (course && name && hmac(`${course}|${name}`) === sig) return { course, name }
+    const [course, id, sig] = Buffer.from(t, 'base64url').toString('utf8').split('|')
+    if (course && id && hmac(`${course}|${id}`) === sig) return { course, id }
   } catch {
     /* ignore */
   }
@@ -207,16 +208,24 @@ export default async function handler(req, res) {
       // ── 학생: 가입 신청 ──────────────────────────────
       case 'signup': {
         const db = getRedis()
-        const { course, name, password } = body
-        if (!course || !name?.trim() || !password) return res.status(400).json({ error: '입력값이 부족해요.' })
+        const { course, password } = body
         if (!COURSES.includes(course)) return res.status(400).json({ error: '반을 다시 선택하세요.' })
-        const key = sKey(course, name.trim())
+        const who = parseId(body.id)
+        if (!who) return res.status(400).json({ error: `아이디를 확인해 주세요. ${ID_HINT}` })
+        if (!password) return res.status(400).json({ error: '비밀번호를 입력하세요.' })
+        const studentPhone = cleanPhone(body.studentPhone), phone = cleanPhone(body.phone)
+        if (!studentPhone) return res.status(400).json({ error: '학생 전화번호를 확인해 주세요. (예: 010-1234-5678)' })
+        if (!phone) return res.status(400).json({ error: '부모님 전화번호를 확인해 주세요. (예: 010-1234-5678)' })
+        const key = sKey(course, who.id)
         const existing = await db.get(key)
-        if (existing) return res.status(409).json({ error: '이미 신청한 이름이에요. 로그인하거나 다른 이름을 쓰세요.' })
+        if (existing) return res.status(409).json({ error: '이미 신청한 아이디예요. 로그인해 보고, 안 되면 선생님께 말씀해 주세요.' })
         const salt = crypto.randomBytes(8).toString('hex')
         await db.set(key, {
           course,
-          name: name.trim(),
+          id: who.id,
+          name: who.name,
+          studentPhone,
+          phone, // 부모님 번호 — 알림톡을 받는 번호
           salt,
           hash: hashPw(password, salt),
           status: 'pending',
@@ -228,21 +237,23 @@ export default async function handler(req, res) {
       // ── 학생: 로그인 ─────────────────────────────────
       case 'login': {
         const db = getRedis()
-        const { course, name, password } = body
-        if (!course || !name?.trim() || !password) return res.status(400).json({ error: '입력값이 부족해요.' })
-        const rec = await db.get(sKey(course, name.trim()))
+        const { course, password } = body
+        const id = parseId(body.id)?.id
+        if (!course || !id || !password) return res.status(400).json({ error: `아이디와 비밀번호를 확인해 주세요. ${ID_HINT}` })
+        const rec = await db.get(sKey(course, id))
         if (!rec || rec.hash !== hashPw(password, rec.salt))
-          return res.status(401).json({ error: '이름 또는 비밀번호가 올바르지 않아요.' })
+          return res.status(401).json({ error: '아이디 또는 비밀번호가 올바르지 않아요.' })
         if (rec.status !== 'approved')
           return res.status(200).json({ ok: false, status: rec.status }) // pending / rejected
-        const scores = (await db.get(scKey(course, name.trim()))) || {}
-        const wrongs = (await db.get(wKey(course, name.trim()))) || []
-        const vocab = (await db.get(vKey(course, name.trim()))) || {}
+        const scores = (await db.get(scKey(course, id))) || {}
+        const wrongs = (await db.get(wKey(course, id))) || []
+        const vocab = (await db.get(vKey(course, id))) || {}
         const words = (await db.get(wordsKey(course))) || {}
         return res.status(200).json({
           ok: true,
           status: 'approved',
-          token: makeToken(course, rec.name),
+          token: makeToken(course, id),
+          id,
           name: rec.name,
           course,
           scores,
@@ -257,8 +268,8 @@ export default async function handler(req, res) {
         const db = getRedis()
         const auth = verifyToken(body.token)
         if (!auth) return res.status(401).json({ error: 'auth' })
-        const scores = (await db.get(scKey(auth.course, auth.name))) || {}
-        const vocab = (await db.get(vKey(auth.course, auth.name))) || {}
+        const scores = (await db.get(scKey(auth.course, auth.id))) || {}
+        const vocab = (await db.get(vKey(auth.course, auth.id))) || {}
         return res.status(200).json({ ok: true, scores, vocab, words: (await db.get(wordsKey(auth.course))) || {} })
       }
 
@@ -270,7 +281,7 @@ export default async function handler(req, res) {
         const { unitId, mc, sa, mcTotal, saTotal, partial } = body
         if (!unitId || [mc, sa, mcTotal, saTotal].some((n) => typeof n !== 'number') || mcTotal + saTotal <= 0)
           return res.status(400).json({ error: 'bad score' })
-        const key = scKey(auth.course, auth.name)
+        const key = scKey(auth.course, auth.id)
         const scores = (await db.get(key)) || {}
         const prev = scores[unitId] || { best: null, attempts: [] }
         const percent = Math.round(((mc + sa) / (mcTotal + saTotal)) * 100)
@@ -297,7 +308,7 @@ export default async function handler(req, res) {
           total <= 0 || correct < 0 || correct > total || !Array.isArray(missed) || missed.length !== total - correct
         )
           return res.status(400).json({ error: 'bad vocab' })
-        const key = vKey(auth.course, auth.name)
+        const key = vKey(auth.course, auth.id)
         const all = (await db.get(key)) || {}
         const prev = all[unitId] || { best: null, passed: false, missed: [], attempts: [] }
         const percent = Math.round((correct / total) * 100)
@@ -319,7 +330,7 @@ export default async function handler(req, res) {
         const db = getRedis()
         const auth = verifyToken(body.token)
         if (!auth) return res.status(401).json({ error: 'auth' })
-        const wrongs = (await db.get(wKey(auth.course, auth.name))) || []
+        const wrongs = (await db.get(wKey(auth.course, auth.id))) || []
         return res.status(200).json({ ok: true, wrongs: Array.isArray(wrongs) ? wrongs : [] })
       }
 
@@ -328,7 +339,7 @@ export default async function handler(req, res) {
         const db = getRedis()
         const auth = verifyToken(body.token)
         if (!auth) return res.status(401).json({ error: 'auth' })
-        const key = wKey(auth.course, auth.name)
+        const key = wKey(auth.course, auth.id)
         let arr = (await db.get(key)) || []
         if (!Array.isArray(arr)) arr = []
         const { op, item } = body
@@ -356,7 +367,7 @@ export default async function handler(req, res) {
         const students = []
         for (const k of keys) {
           const rec = await db.get(k)
-          if (rec) students.push({ course: rec.course, name: rec.name, status: rec.status, createdAt: rec.createdAt })
+          if (rec) students.push({ course: rec.course, id: rec.id, name: rec.name, studentPhone: rec.studentPhone, phone: rec.phone, status: rec.status, createdAt: rec.createdAt })
         }
         students.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
         return res.status(200).json({ ok: true, students })
@@ -366,14 +377,14 @@ export default async function handler(req, res) {
       case 'admin-update': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
         const db = getRedis()
-        const { course, name, op } = body
-        const key = sKey(course, name)
+        const { course, id, op } = body
+        const key = sKey(course, id)
         if (op === 'delete') {
           await db.del(key)
-          await db.del(scKey(course, name))
-          await db.del(wKey(course, name))
-          await db.del(vKey(course, name))
-          await db.del(tKey(course, name))
+          await db.del(scKey(course, id))
+          await db.del(wKey(course, id))
+          await db.del(vKey(course, id))
+          await db.del(tKey(course, id))
           return res.status(200).json({ ok: true })
         }
         const rec = await db.get(key)
@@ -387,10 +398,10 @@ export default async function handler(req, res) {
       case 'admin-set-password': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
         const db = getRedis()
-        const { course, name, newPassword } = body
+        const { course, id, newPassword } = body
         if (!newPassword || String(newPassword).length < 1)
           return res.status(400).json({ error: '새 비밀번호를 입력하세요.' })
-        const key = sKey(course, name)
+        const key = sKey(course, id)
         const rec = await db.get(key)
         if (!rec) return res.status(404).json({ error: 'not found' })
         const salt = crypto.randomBytes(8).toString('hex')
@@ -404,9 +415,9 @@ export default async function handler(req, res) {
       case 'admin-wrongs': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
         const db = getRedis()
-        const { course, name } = body
-        if (!course || !name) return res.status(400).json({ error: 'bad request' })
-        const wrongs = (await db.get(wKey(course, name))) || []
+        const { course, id } = body
+        if (!course || !id) return res.status(400).json({ error: 'bad request' })
+        const wrongs = (await db.get(wKey(course, id))) || []
         return res.status(200).json({ ok: true, wrongs: Array.isArray(wrongs) ? wrongs : [] })
       }
 
@@ -419,11 +430,11 @@ export default async function handler(req, res) {
         for (const k of keys) {
           const rec = await db.get(k)
           if (!rec) continue
-          const scores = (await db.get(scKey(rec.course, rec.name))) || {}
-          const vocab = (await db.get(vKey(rec.course, rec.name))) || {}
-          rows.push({ course: rec.course, name: rec.name, status: rec.status, scores, vocab })
+          const scores = (await db.get(scKey(rec.course, rec.id))) || {}
+          const vocab = (await db.get(vKey(rec.course, rec.id))) || {}
+          rows.push({ course: rec.course, id: rec.id, name: rec.name, status: rec.status, scores, vocab })
         }
-        rows.sort((a, b) => (a.course + a.name < b.course + b.name ? -1 : 1))
+        rows.sort((a, b) => (a.course + a.id < b.course + b.id ? -1 : 1))
         return res.status(200).json({ ok: true, rows })
       }
 
@@ -479,25 +490,25 @@ export default async function handler(req, res) {
       case 'admin-talk': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
         const db = getRedis()
-        const rec = await db.get(sKey(body.course, body.name))
+        const rec = await db.get(sKey(body.course, body.id))
         if (!rec) return res.status(404).json({ error: '학생을 찾을 수 없어요.' })
-        const sent = (await db.get(tKey(body.course, body.name))) || []
+        const sent = (await db.get(tKey(body.course, body.id))) || []
         return res.status(200).json({ ok: true, ready: talkReady(), phone: rec.phone || '', sent })
       }
 
       // ── 어드민: 레포트를 알림톡으로 보내기 ───────────
       case 'admin-send-talk': {
         if (!isAdmin(body.adminToken)) return res.status(401).json({ error: 'auth' })
-        const { course, name, html } = body
+        const { course, id, html } = body
         const bad = reportError(html)
         if (bad) return res.status(400).json({ error: bad })
         const to = cleanPhone(body.phone)
         if (!to) return res.status(400).json({ error: '휴대폰 번호를 다시 확인해 주세요. (예: 010-1234-5678)' })
         if (!talkReady()) return res.status(503).json({ error: '솔라피 설정이 아직 안 들어가 있어요.' })
         const db = getRedis()
-        const rec = await db.get(sKey(course, name))
+        const rec = await db.get(sKey(course, id))
         if (!rec) return res.status(404).json({ error: '학생을 찾을 수 없어요.' })
-        if (rec.phone !== to) await db.set(sKey(course, name), { ...rec, phone: to })
+        if (rec.phone !== to) await db.set(sKey(course, id), { ...rec, phone: to })
         const code = await saveReport(html)
         const f = body.fill || {}
         let failed
@@ -511,8 +522,8 @@ export default async function handler(req, res) {
           await db.del(`report:${code}`)
           return res.status(502).json({ error: `알림톡을 보내지 못했어요. (${failed})` })
         }
-        const sent = [{ at: new Date().toISOString(), to }, ...((await db.get(tKey(course, name))) || [])].slice(0, 10)
-        await db.set(tKey(course, name), sent)
+        const sent = [{ at: new Date().toISOString(), to }, ...((await db.get(tKey(course, id))) || [])].slice(0, 10)
+        await db.set(tKey(course, id), sent)
         return res.status(200).json({ ok: true, sent })
       }
 

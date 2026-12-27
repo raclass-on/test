@@ -79,10 +79,10 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
 
   useEffect(() => { refresh() }, [refresh])
 
-  const act = async (course, name, op) => {
+  const act = async ({ course, id, name }, op) => {
     if (op === 'delete' && !confirm(`${name} 학생을 삭제할까요? 점수 기록도 함께 지워집니다.`)) return
     try {
-      await api.adminUpdate(adminToken, course, name, op)
+      await api.adminUpdate(adminToken, course, id, op)
       await refresh()
     } catch (e) {
       alert(e.message)
@@ -100,11 +100,11 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
     }
   }
 
-  const resetPw = async (course, name) => {
+  const resetPw = async ({ course, id, name }) => {
     const pw = prompt(`${name} 학생의 새 비밀번호를 입력하세요.`)
     if (pw == null || pw.trim() === '') return
     try {
-      await api.adminSetPassword(adminToken, course, name, pw)
+      await api.adminSetPassword(adminToken, course, id, pw)
       alert(`${name} 학생의 비밀번호를 변경했어요.`)
     } catch (e) {
       alert(e.message)
@@ -154,14 +154,12 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
             <p className="admin-empty">대기 중인 신청이 없어요.</p>
           ) : (
             pending.map((s) => (
-              <div key={s.course + s.name} className="admin-row">
-                <div>
-                  <b>{s.name}</b> <span className="muted">· {courseName(s.course)}</span>
-                </div>
+              <div key={s.course + s.id} className="admin-row">
+                <StudentInfo s={s} />
                 <div className="admin-actions">
-                  <button className="btn small btn-success" onClick={() => act(s.course, s.name, 'approve')}>승인</button>
-                  <button className="btn small btn-outline" onClick={() => act(s.course, s.name, 'reject')}>거절</button>
-                  <button className="btn small btn-outline" onClick={() => resetPw(s.course, s.name)}>비번 재설정</button>
+                  <button className="btn small btn-success" onClick={() => act(s, 'approve')}>승인</button>
+                  <button className="btn small btn-outline" onClick={() => act(s, 'reject')}>거절</button>
+                  <button className="btn small btn-outline" onClick={() => resetPw(s)}>비번 재설정</button>
                 </div>
               </div>
             ))
@@ -172,11 +170,11 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
             <p className="admin-empty">아직 승인된 학생이 없어요.</p>
           ) : (
             approved.map((s) => (
-              <div key={s.course + s.name} className="admin-row">
-                <div><b>{s.name}</b> <span className="muted">· {courseName(s.course)}</span></div>
+              <div key={s.course + s.id} className="admin-row">
+                <StudentInfo s={s} />
                 <div className="admin-actions">
-                  <button className="btn small btn-outline" onClick={() => resetPw(s.course, s.name)}>비번 재설정</button>
-                  <button className="btn small btn-outline" onClick={() => act(s.course, s.name, 'delete')}>삭제</button>
+                  <button className="btn small btn-outline" onClick={() => resetPw(s)}>비번 재설정</button>
+                  <button className="btn small btn-outline" onClick={() => act(s, 'delete')}>삭제</button>
                 </div>
               </div>
             ))
@@ -186,11 +184,11 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
             <>
               <h3 className="admin-h" style={{ marginTop: 20 }}>거절됨 {rejected.length}</h3>
               {rejected.map((s) => (
-                <div key={s.course + s.name} className="admin-row">
-                  <div><b>{s.name}</b> <span className="muted">· {courseName(s.course)}</span></div>
+                <div key={s.course + s.id} className="admin-row">
+                  <StudentInfo s={s} />
                   <div className="admin-actions">
-                    <button className="btn small btn-success" onClick={() => act(s.course, s.name, 'approve')}>승인</button>
-                    <button className="btn small btn-outline" onClick={() => act(s.course, s.name, 'delete')}>삭제</button>
+                    <button className="btn small btn-success" onClick={() => act(s, 'approve')}>승인</button>
+                    <button className="btn small btn-outline" onClick={() => act(s, 'delete')}>삭제</button>
                   </div>
                 </div>
               ))}
@@ -212,6 +210,16 @@ export default function AdminDashboard({ adminToken, onExitHome }) {
           setShowReport={setShowReport}
         />
       )}
+    </div>
+  )
+}
+
+// 승인 관리 한 줄: 이름·반·아이디·전화번호
+function StudentInfo({ s }) {
+  return (
+    <div>
+      <b>{s.name}</b> <span className="muted">· {courseName(s.course)} · 아이디 {s.id}</span>
+      <div className="muted small">학생 {fmtPhone(s.studentPhone)} · 부모님 {fmtPhone(s.phone)}</div>
     </div>
   )
 }
@@ -251,9 +259,9 @@ function AchievementMatrix({ rows, onOpenStudent }) {
                     const done = units.filter((u) => r.scores[u.id]?.best)
                     const avg = done.length ? Math.round(done.reduce((s, u) => s + r.scores[u.id].best.stars, 0) / done.length) : 0
                     return (
-                      <tr key={r.course + r.name}>
+                      <tr key={r.course + r.id}>
                         <td className="matrix-name">
-                          <button className="matrix-name-btn" onClick={() => onOpenStudent(r.course + '::' + r.name)}>{r.name}</button>
+                          <button className="matrix-name-btn" onClick={() => onOpenStudent(r.course + '::' + r.id)}>{r.name}</button>
                         </td>
                         {units.map((u) => {
                           const best = r.scores[u.id]?.best
@@ -295,7 +303,7 @@ function StudentProgress({ rows, selectedKey, onSelect, adminToken, showReport, 
   if (rows.length === 0) return <p className="admin-empty">승인된 학생이 아직 없어요.</p>
 
   // 상세 보기
-  const selected = rows.find((r) => r.course + '::' + r.name === selectedKey)
+  const selected = rows.find((r) => r.course + '::' + r.id === selectedKey)
   if (selected) {
     if (showReport) return <StudentReport selected={selected} adminToken={adminToken} onBack={() => setShowReport(false)} />
     const units = unitsOf(selected.course)
@@ -371,8 +379,8 @@ function StudentProgress({ rows, selectedKey, onSelect, adminToken, showReport, 
         const avgStars = done.length ? Math.round(done.reduce((s, u) => s + r.scores[u.id].best.stars, 0) / done.length) : 0
         const attemptCount = units.reduce((s, u) => s + (r.scores[u.id]?.attempts?.length || 0), 0)
         return (
-          <button key={r.course + r.name} className="student-prog-row" onClick={() => onSelect(r.course + '::' + r.name)}>
-            <div><b>{r.name}</b> <span className="muted">· {courseName(r.course)}</span></div>
+          <button key={r.course + r.id} className="student-prog-row" onClick={() => onSelect(r.course + '::' + r.id)}>
+            <div><b>{r.name}</b> <span className="muted">· {courseName(r.course)} · {r.id}</span></div>
             <div className="muted small">
               {done.length > 0 ? (
                 <>학습 {done.length}/{units.length}회차 · 응시 {attemptCount}회 · <Stars count={avgStars} /></>
@@ -405,11 +413,11 @@ function StudentReport({ selected, onBack, adminToken }) {
   const [wrongs, setWrongs] = useState([])
   useEffect(() => {
     let alive = true
-    api.adminWrongs(adminToken, selected.course, selected.name)
+    api.adminWrongs(adminToken, selected.course, selected.id)
       .then((r) => { if (alive) setWrongs(Array.isArray(r.wrongs) ? r.wrongs : []) })
       .catch(() => {})
     return () => { alive = false }
-  }, [adminToken, selected.course, selected.name])
+  }, [adminToken, selected.course, selected.id])
   const toggle = (id) =>
     setPicked((prev) => {
       const n = new Set(prev)
@@ -489,11 +497,11 @@ function StudentReport({ selected, onBack, adminToken }) {
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let alive = true
-    api.adminTalk(adminToken, selected.course, selected.name)
+    api.adminTalk(adminToken, selected.course, selected.id)
       .then((r) => { if (alive) { setTalk(r); setPhone(fmtPhone(r.phone)) } })
       .catch((e) => { if (alive) setTalk({ ready: false, sent: [], error: e.message }) })
     return () => { alive = false }
-  }, [adminToken, selected.course, selected.name])
+  }, [adminToken, selected.course, selected.id])
 
   const sendTalk = async () => {
     const to = cleanPhone(phone)
@@ -501,7 +509,7 @@ function StudentReport({ selected, onBack, adminToken }) {
     if (!confirm(`${selected.name} 학생 학부모님(${fmtPhone(to)})께 알림톡을 보낼까요?`)) return
     setBusy(true)
     try {
-      const r = await api.adminSendTalk(adminToken, selected.course, selected.name, { phone: to, html: reportHtml, fill: talkFill })
+      const r = await api.adminSendTalk(adminToken, selected.course, selected.id, { phone: to, html: reportHtml, fill: talkFill })
       setTalk((t) => ({ ...t, sent: r.sent }))
       alert('알림톡을 보냈어요.')
     } catch (e) {
