@@ -3,7 +3,7 @@ import { courses } from '../courses'
 import { siteInfo } from '../config'
 import { api } from '../api'
 import { cleanPhone, fmtPhone } from '../alimtalk'
-import { ID_HINT, parseId } from '../studentId'
+import { ID_HINT, PW_HINT, parseId, validPw } from '../studentId'
 
 export default function Login({ onLogin, onAdmin }) {
   const [mode, setMode] = useState('login') // 'login' | 'signup'
@@ -31,6 +31,7 @@ export default function Login({ onLogin, onAdmin }) {
       if (!cleanPhone(phone)) return setError('부모님 전화번호를 확인해 주세요. (예: 010-1234-5678)')
     }
     if (!password) return setError('비밀번호를 입력하세요.')
+    if (mode === 'signup' && !validPw(password)) return setError(`비밀번호는 ${PW_HINT}로 정해 주세요.`)
     setBusy(true)
     try {
       if (mode === 'signup') {
@@ -117,8 +118,8 @@ export default function Login({ onLogin, onAdmin }) {
         </div>
 
         <label className="field-label" htmlFor="login-id">아이디</label>
-        <input id="login-id" className="text-input" value={id} onChange={(e) => setId(e.target.value)} placeholder="예: 이가람2014" autoComplete="username" />
-        <p className="field-hint">한글 이름 + 태어난 해 (띄어쓰기 없이)</p>
+        <input id="login-id" className="text-input" value={id} onChange={(e) => setId(e.target.value)} placeholder="이름+생년월일 (예:홍길동2014)" autoComplete="username" />
+        <p className="field-hint">한글 이름 뒤에 태어난 해 4자리만 붙여 쓰세요</p>
 
         {mode === 'signup' && (
           <>
@@ -128,7 +129,7 @@ export default function Login({ onLogin, onAdmin }) {
         )}
 
         <label className="field-label" htmlFor="login-pw">비밀번호</label>
-        <input id="login-pw" className="text-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'signup' ? '사용할 비밀번호' : '비밀번호'} />
+        <input id="login-pw" className="text-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'signup' ? PW_HINT : '비밀번호'} inputMode={mode === 'signup' ? 'numeric' : undefined} />
 
         {error && <div className="login-error">{error}</div>}
         {notice && <div className="login-notice">{notice}</div>}

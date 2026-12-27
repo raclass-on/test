@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { Redis } from '@upstash/redis'
 import { cleanPhone, talkVariables } from '../src/alimtalk.js'
-import { ID_HINT, parseId } from '../src/studentId.js'
+import { ID_HINT, PW_HINT, parseId, validPw } from '../src/studentId.js'
 
 // ── 설정(환경변수) ──────────────────────────────────────────────
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin1234'
@@ -212,7 +212,7 @@ export default async function handler(req, res) {
         if (!COURSES.includes(course)) return res.status(400).json({ error: '반을 다시 선택하세요.' })
         const who = parseId(body.id)
         if (!who) return res.status(400).json({ error: `아이디를 확인해 주세요. ${ID_HINT}` })
-        if (!password) return res.status(400).json({ error: '비밀번호를 입력하세요.' })
+        if (!validPw(password)) return res.status(400).json({ error: `비밀번호는 ${PW_HINT}로 정해 주세요.` })
         const studentPhone = cleanPhone(body.studentPhone), phone = cleanPhone(body.phone)
         if (!studentPhone) return res.status(400).json({ error: '학생 전화번호를 확인해 주세요. (예: 010-1234-5678)' })
         if (!phone) return res.status(400).json({ error: '부모님 전화번호를 확인해 주세요. (예: 010-1234-5678)' })
