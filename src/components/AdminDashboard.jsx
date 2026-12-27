@@ -476,6 +476,8 @@ function StudentReport({ selected, onBack, adminToken }) {
 
   // 웹에 게시할 "전체 레포트" HTML (버튼을 누르면 열림 — 잘림 없이 전체)
   const buildReportHtml = () => {
+    const inReport = pickable.filter((u) => picked.has(u.id))
+    const period = [...new Set([inReport[0]?.date, inReport.at(-1)?.date])].filter(Boolean).join(' ~ ')
     const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     // 문제 지시문(한글) + 영어문장 줄바꿈 표시
     const qHtml = (q) => {
@@ -536,7 +538,7 @@ function StudentReport({ selected, onBack, adminToken }) {
   <div style="background:#0f1f3d;border-radius:16px 16px 0 0;padding:28px 20px;">
     <div style="font-size:11px;letter-spacing:.15em;color:rgba(255,255,255,.45);text-transform:uppercase;margin-bottom:14px;">${esc(siteInfo.academy)} · ${esc(siteInfo.title)}</div>
     <div style="font-size:26px;font-weight:900;color:#fff;margin-bottom:6px;">${esc(selected.name)}</div>
-    <div style="font-size:13px;color:rgba(255,255,255,.55);">${esc(courseName(selected.course))} · ${dateStr}</div>
+    <div style="font-size:13px;color:rgba(255,255,255,.55);">${esc(courseName(selected.course))} · ${esc(period)} 수업</div>
   </div>
   <div style="background:#fff;padding:20px 20px 8px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
