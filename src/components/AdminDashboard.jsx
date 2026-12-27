@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { courses } from '../courses'
 import { api } from '../api'
-import { siteInfo } from '../config'
+import { buildReport } from '../report'
 import { vocabStatus } from '../vocab'
 import { cleanPhone, fmtPhone, talkPreview } from '../alimtalk'
 import Stars from './Stars'
@@ -9,19 +9,6 @@ import WordEditor from './WordEditor'
 
 const courseName = (id) => courses.find((c) => c.id === id)?.name || id
 const unitsOf = (id) => courses.find((c) => c.id === id)?.units || []
-
-// 문제 텍스트: 지시문(한글) + 영어문장 줄바꿈 표시
-function QLines({ q }) {
-  const s = String(q ?? '')
-  const nl = s.indexOf('\n')
-  if (nl < 0) return <div className="rd-wrong-q">{s}</div>
-  return (
-    <div className="rd-wrong-q">
-      {s.slice(0, nl)}
-      <span className="rd-wrong-q-en">{s.slice(nl + 1)}</span>
-    </div>
-  )
-}
 
 export default function AdminDashboard({ adminToken, onExitHome }) {
   const [tab, setTab] = useState('승인 관리')
@@ -436,9 +423,6 @@ function StudentReport({ selected, onBack, adminToken }) {
   const chosen = done.filter((u) => picked.has(u.id))
   const vocabChosen = pickable.filter((u) => picked.has(u.id) && vocabOf(u)?.best)
   const nothing = chosen.length + vocabChosen.length === 0
-  const avgStars = chosen.length
-    ? Math.round(chosen.reduce((s, u) => s + selected.scores[u.id].best.stars, 0) / chosen.length)
-    : 0
   const avgPct = chosen.length
     ? Math.round(chosen.reduce((s, u) => s + (selected.scores[u.id].best.percent || 0), 0) / chosen.length)
     : 0
@@ -459,7 +443,6 @@ function StudentReport({ selected, onBack, adminToken }) {
     })
     .filter((g) => g.items.length > 0)
   const wrongTotal = wrongByUnit.reduce((s, g) => s + g.items.length, 0)
-  const showWrongs = includeWrongs && wrongTotal > 0
 
   const now = new Date()
   const dateStr = `${now.getFullYear()}. ${now.getMonth() + 1}. ${now.getDate()}.`
@@ -474,89 +457,30 @@ function StudentReport({ selected, onBack, adminToken }) {
     vocab: vocabChosen.length ? `${vocabChosen.length}회 응시, ${passed}회 통과` : '아직 없음',
   }
 
-  // 웹에 게시할 "전체 레포트" HTML (버튼을 누르면 열림 — 잘림 없이 전체)
-  const buildReportHtml = () => {
-    const inReport = pickable.filter((u) => picked.has(u.id))
-    const period = [...new Set([inReport[0]?.date, inReport.at(-1)?.date])].filter(Boolean).join(' ~ ')
-    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-    // 문제 지시문(한글) + 영어문장 줄바꿈 표시
-    const qHtml = (q) => {
-      const s = String(q ?? '')
-      const nl = s.indexOf('\n')
-      if (nl < 0) return esc(s)
-      return `${esc(s.slice(0, nl))}<br><span style="font-weight:700;color:#1f2937;">${esc(s.slice(nl + 1))}</span>`
-    }
-    // 선생님 메모(숙제·안내) 박스
-    const memoHtml = memo.trim()
-      ? `<div style="background:#fff;padding:0 20px 6px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px 16px;">
-      <div style="font-size:12px;font-weight:800;color:#b45309;margin-bottom:6px;">📌 선생님 메모 · 숙제 안내</div>
-      <div style="font-size:13px;color:#374151;line-height:1.7;white-space:pre-wrap;">${esc(memo.trim())}</div>
-    </div>
-  </div>`
-      : ''
-    // 틀린 문제 다시 보기 섹션
-    const wrongHtml = showWrongs
-      ? `<div style="background:#fff;padding:8px 20px 24px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">틀린 문제 다시 보기 · ${wrongTotal}문제</div>
-    ${wrongByUnit.map((g) => `
-    <div style="font-size:13px;font-weight:800;color:#1f2937;margin:12px 0 8px;">${g.unit.unit}회차 ${esc(g.unit.title)} <span style="color:#9ca3af;font-weight:600;">· ${g.items.length}문제</span></div>
-    ${g.items.map((it) => `<div style="padding:12px 14px;background:#f9fafb;border-radius:10px;margin-bottom:8px;border-left:4px solid #dc2626;">
-      <div style="font-size:12px;color:#dc2626;font-weight:700;margin-bottom:4px;">${it.type === 'mc' ? '객관식' : '주관식'}</div>
-      <div style="font-size:13px;color:#374151;line-height:1.6;">${qHtml(it.q)}</div>
-      <div style="font-size:12px;margin-top:6px;"><span style="color:#dc2626;">내 답: ${esc(it.given)}</span> &nbsp;·&nbsp; <span style="color:#0d9488;font-weight:700;">정답: ${esc(it.correct)}</span></div>
-      ${it.explain ? `<div style="font-size:12px;color:#6b7280;margin-top:5px;">💬 ${esc(it.explain)}</div>` : ''}
-    </div>`).join('')}`).join('')}
-  </div>`
-      : ''
-    const vocabHtml = vocabChosen.length
-      ? `<div style="background:#fff;padding:0.1px 20px 20px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="font-size:12px;color:#6b7280;font-weight:700;margin:14px 0;">단어시험</div>
-    ${vocabChosen.map((u) => {
+  // 레포트 한 장 — 아래 미리보기·PDF·어머님이 여는 주소가 모두 같은 것
+  const reportHtml = buildReport({
+    name: selected.name,
+    course: courseName(selected.course),
+    dateStr,
+    done: done.length,
+    total: units.length,
+    memo: memo.trim(),
+    units: pickable.filter((u) => picked.has(u.id)).map((u) => {
       const v = vocabOf(u)
-      const st = vocabStatus(v)
-      return `<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 16px;background:#f9fafb;border-radius:10px;margin-bottom:8px;font-size:13px;color:#1f2937;"><span>${u.unit}회차 (${esc(u.date)})</span><span>${v.best.correct}/${v.best.total} · <b style="color:${st.key === 'pass' ? '#0f766e' : '#c2410c'};">${st.label}</b></span></div>`
-    }).join('')}
-  </div>`
-      : ''
-    const rows = chosen.map((u) => {
-      const b = selected.scores[u.id].best
-      const c = b.percent >= 75 ? '#0d9488' : b.percent >= 50 ? '#ea580c' : '#dc2626'
-      return `<div style="padding:14px 16px;background:#f9fafb;border-radius:10px;margin-bottom:10px;border-left:4px solid ${c};">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-          <div style="font-size:14px;font-weight:600;color:#1f2937;">${u.unit}회차 ${esc(u.title)}</div>
-          <div style="font-size:13px;font-weight:700;color:${c};">${'★'.repeat(b.stars)}${'☆'.repeat(5 - b.stars)}</div>
-        </div>
-        <div style="font-size:12px;color:#6b7280;margin-top:5px;">객관식 ${b.mc}/${b.mcTotal} · 주관식 ${b.sa}/${b.saTotal} · 정답률 ${b.percent}%</div>
-      </div>`
-    }).join('')
-    return `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>학습 레포트 - ${esc(selected.name)}</title></head>
-<body style="margin:0;padding:0;background:#eef2f7;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;">
-<div style="max-width:640px;margin:0 auto;padding:28px 16px;">
-  <div style="background:#0f1f3d;border-radius:16px 16px 0 0;padding:28px 20px;">
-    <div style="font-size:11px;letter-spacing:.15em;color:rgba(255,255,255,.45);text-transform:uppercase;margin-bottom:14px;">${esc(siteInfo.academy)} · ${esc(siteInfo.title)}</div>
-    <div style="font-size:26px;font-weight:900;color:#fff;margin-bottom:6px;">${esc(selected.name)}</div>
-    <div style="font-size:13px;color:rgba(255,255,255,.55);">${esc(courseName(selected.course))} · ${esc(period)} 수업</div>
-  </div>
-  <div style="background:#fff;padding:20px 20px 8px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
-      <div style="padding:14px 4px;border-radius:10px;background:#e0e7ff;text-align:center;"><div style="font-size:22px;font-weight:900;color:#4f46e5;">${done.length}/${units.length}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">문법 완료 회차</div></div>
-      <div style="padding:14px 4px;border-radius:10px;background:#ccfbf1;text-align:center;"><div style="font-size:22px;font-weight:900;color:#0d9488;">${avgPct}%</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">평균 정답률</div></div>
-      <div style="padding:14px 4px;border-radius:10px;background:#fffbeb;text-align:center;"><div style="font-size:16px;line-height:29px;font-weight:900;color:#b45309;">${'★'.repeat(avgStars)}${'☆'.repeat(5 - avgStars)}</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">종합 성취도</div></div>
-    </div>
-  </div>
-  ${chosen.length ? `<div style="background:#fff;padding:8px 20px 24px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-    <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:14px 0;">회차별 문법 성취</div>
-    ${rows}
-  </div>` : ''}
-  ${vocabHtml}
-  ${memoHtml}
-  ${wrongHtml}
-  <div style="background:#f9fafb;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:16px 20px;display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;"><span>레이첼 영어학원 · 문법 특강</span><span>${dateStr}</span></div>
-  <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:14px;">※ 점수는 각 회차 최고 기록 기준입니다.</p>
-</div></body></html>`
+      return {
+        unit: u.unit, title: u.title, date: u.date, concept: u.concept,
+        best: selected.scores[u.id]?.best || null,
+        vocab: v?.best ? { ...v.best, label: vocabStatus(v).label, pass: vocabStatus(v).key === 'pass' } : null,
+      }
+    }),
+    wrongs: includeWrongs ? wrongByUnit.map((g) => ({ unit: g.unit.unit, title: g.unit.title, items: g.items })) : null,
+  })
+  const frame = useRef(null)
+  const fitFrame = () => {
+    const f = frame.current, sheet = f?.contentDocument?.querySelector('main')
+    if (!sheet) return
+    f.style.height = `${Math.ceil(sheet.getBoundingClientRect().bottom + f.contentWindow.scrollY) + 40}px`
+    f.contentWindow.onresize = fitFrame
   }
 
   // 학부모 알림톡
@@ -577,7 +501,7 @@ function StudentReport({ selected, onBack, adminToken }) {
     if (!confirm(`${selected.name} 학생 학부모님(${fmtPhone(to)})께 알림톡을 보낼까요?`)) return
     setBusy(true)
     try {
-      const r = await api.adminSendTalk(adminToken, selected.course, selected.name, { phone: to, html: buildReportHtml(), fill: talkFill })
+      const r = await api.adminSendTalk(adminToken, selected.course, selected.name, { phone: to, html: reportHtml, fill: talkFill })
       setTalk((t) => ({ ...t, sent: r.sent }))
       alert('알림톡을 보냈어요.')
     } catch (e) {
@@ -590,7 +514,7 @@ function StudentReport({ selected, onBack, adminToken }) {
   const copyTalk = async () => {
     setBusy(true)
     try {
-      const { id } = await api.saveReport(adminToken, buildReportHtml())
+      const { id } = await api.saveReport(adminToken, reportHtml)
       const text = talkPreview(talkFill).replace("'레포트 보기' 버튼을", '주소를') + `\n\n${window.location.origin}/report/${id}`
       try {
         await navigator.clipboard.writeText(text)
@@ -610,7 +534,7 @@ function StudentReport({ selected, onBack, adminToken }) {
     <div className="report-page">
       <div className="report-actions no-print">
         <button className="btn btn-outline small" onClick={onBack}>← 뒤로</button>
-        <button className="btn btn-primary small" disabled={nothing} onClick={() => window.print()}>🖨️ 인쇄 · PDF 저장</button>
+        <button className="btn btn-primary small" disabled={nothing} onClick={() => frame.current.contentWindow.print()}>🖨️ 인쇄 · PDF 저장</button>
       </div>
 
       <div className="unit-pick no-print">
@@ -685,97 +609,7 @@ function StudentReport({ selected, onBack, adminToken }) {
         선택한 회차만 아래 레포트·PDF·알림톡에 담겨요. 버튼을 누르면 인쇄창이 열리고, 프린터를 <b>‘PDF로 저장’</b>으로 선택하면 PDF로 저장됩니다.
       </p>
 
-      <div className="report-doc" id="report-doc">
-        <div className="report-doc-head">
-          <div className="report-doc-title">레이첼 영어학원 · 학습 성취 레포트</div>
-          <div className="report-doc-meta">
-            <span><b>{selected.name}</b> 학생</span>
-            <span>{courseName(selected.course)}</span>
-            <span>발행일 {dateStr}</span>
-          </div>
-        </div>
-
-        <table className="report-doc-table">
-          <thead>
-            <tr><th>회차</th><th>객관식</th><th>주관식</th><th>정답률</th><th>별점</th><th>최근 응시</th></tr>
-          </thead>
-          <tbody>
-            {chosen.map((u) => {
-              const b = selected.scores[u.id].best
-              return (
-                <tr key={u.id}>
-                  <td className="rd-unit">{u.unit}회차 {u.title}</td>
-                  <td>{b.mc}/{b.mcTotal}</td>
-                  <td>{b.sa}/{b.saTotal}</td>
-                  <td>{b.percent}%</td>
-                  <td className="rd-star">{'★'.repeat(b.stars)}{'☆'.repeat(5 - b.stars)}</td>
-                  <td>{b.date}</td>
-                </tr>
-              )
-            })}
-            {chosen.length === 0 && (
-              <tr><td className="rd-unit rd-none" colSpan={6}>선택한 문법 기록이 없어요.</td></tr>
-            )}
-          </tbody>
-        </table>
-
-        {vocabChosen.length > 0 && (
-          <table className="report-doc-table">
-            <thead><tr><th>단어시험</th><th>점수</th><th>정답률</th><th>결과</th><th>날짜</th></tr></thead>
-            <tbody>
-              {vocabChosen.map((u) => {
-                const v = vocabOf(u)
-                return (
-                  <tr key={u.id}>
-                    <td className="rd-unit">{u.unit}회차</td>
-                    <td>{v.best.correct}/{v.best.total}</td>
-                    <td>{v.best.percent}%</td>
-                    <td>{vocabStatus(v).label}</td>
-                    <td>{v.best.date}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
-
-        <div className="report-doc-summary">
-          <div><span className="rd-label">진행 완료</span><span className="rd-val">문법 {done.length} / {units.length}회차</span></div>
-          <div><span className="rd-label">평균 정답률</span><span className="rd-val">{avgPct}%</span></div>
-          <div><span className="rd-label">종합 별점</span><span className="rd-val rd-star">{'★'.repeat(avgStars)}{'☆'.repeat(5 - avgStars)} <span style={{ color: '#111827' }}>({avgStars}/5)</span></span></div>
-        </div>
-
-        {memo.trim() && (
-          <div className="rd-memo">
-            <div className="rd-memo-title">📌 선생님 메모 · 숙제 안내</div>
-            <div className="rd-memo-body">{memo.trim()}</div>
-          </div>
-        )}
-
-        {showWrongs && (
-          <div className="rd-wrongs">
-            <div className="rd-wrongs-title">틀린 문제 다시 보기 · {wrongTotal}문제</div>
-            {wrongByUnit.map((g) => (
-              <div key={g.unit.id} className="rd-wrong-unit">
-                <div className="rd-wrong-unit-title">{g.unit.title} <span className="muted small">· {g.items.length}문제</span></div>
-                {g.items.map((it) => (
-                  <div key={it.key} className="rd-wrong-item">
-                    <div className="rd-wrong-badge">{it.type === 'mc' ? '객관식' : '주관식'}</div>
-                    <QLines q={it.q} />
-                    <div className="rd-wrong-ans">
-                      <span className="rd-wrong-given">내 답: {it.given}</span>
-                      <span className="rd-wrong-correct">정답: {it.correct}</span>
-                    </div>
-                    {it.explain && <div className="rd-wrong-explain">💬 {it.explain}</div>}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="report-doc-foot">※ 점수는 각 회차 최고 기록 기준입니다. · 레이첼 영어학원</div>
-      </div>
+      <iframe ref={frame} className="report-frame" title="레포트 미리보기" srcDoc={reportHtml} onLoad={fitFrame} />
     </div>
   )
 }
