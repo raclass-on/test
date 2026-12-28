@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { Redis } from '@upstash/redis'
-import { cleanPhone, talkVariables } from '../src/alimtalk.js'
+import { REPORT_DAYS, cleanPhone, periodOk, talkVariables } from '../src/alimtalk.js'
 import { ID_HINT, PW_HINT, parseId, validPw } from '../src/studentId.js'
 
 // ── 설정(환경변수) ──────────────────────────────────────────────
@@ -54,7 +54,7 @@ const SOLAPI = {
   key: process.env.SOLAPI_API_KEY || '',
   secret: process.env.SOLAPI_API_SECRET || '',
   pfId: process.env.SOLAPI_PFID || '',
-  templateId: process.env.SOLAPI_TPL_GRAMMAR || '',
+  templateId: process.env.SOLAPI_TPL_REPORT || '',
 }
 const talkReady = () => Object.values(SOLAPI).every(Boolean)
 
@@ -79,8 +79,8 @@ async function sendTalk(to, variables) {
 
 async function saveReport(html) {
   const id = crypto.randomBytes(9).toString('hex')
-  // 6개월 뒤 자동 만료
-  await getRedis().set(`report:${id}`, { html, createdAt: new Date().toISOString() }, { ex: 60 * 60 * 24 * 180 })
+  // 알림톡에 적힌 마지막 날 밤까지 열리도록 하루 더 둔다
+  await getRedis().set(`report:${id}`, { html, createdAt: new Date().toISOString() }, { ex: 60 * 60 * 24 * (REPORT_DAYS + 1) })
   return id
 }
 const reportError = (html) =>
@@ -130,7 +130,7 @@ function reportNotFoundHtml() {
 <body style="margin:0;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:#eef2f7;">
 <div style="max-width:480px;margin:80px auto;padding:40px 28px;background:#fff;border-radius:16px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08);">
 <div style="font-size:20px;font-weight:900;color:#1f2937;margin-bottom:10px;">레포트를 찾을 수 없어요</div>
-<div style="font-size:14px;color:#6b7280;line-height:1.7;">링크가 만료되었거나(6개월) 잘못된 주소일 수 있습니다.<br>학원에 문의해주세요.</div>
+<div style="font-size:14px;color:#6b7280;line-height:1.7;">링크가 만료되었거나(${REPORT_DAYS}일) 잘못된 주소일 수 있습니다.<br>학원에 문의해주세요.</div>
 </div></body></html>`
 }
 
@@ -502,6 +502,8 @@ export default async function handler(req, res) {
         const { course, id, html } = body
         const bad = reportError(html)
         if (bad) return res.status(400).json({ error: bad })
+        const { start, end } = body.fill || {}
+        if (!periodOk(start, end)) return res.status(400).json({ error: '레포트에 넣을 회차를 골라 주세요.' })
         const to = cleanPhone(body.phone)
         if (!to) return res.status(400).json({ error: '휴대폰 번호를 다시 확인해 주세요. (예: 010-1234-5678)' })
         if (!talkReady()) return res.status(503).json({ error: '솔라피 설정이 아직 안 들어가 있어요.' })
@@ -510,10 +512,9 @@ export default async function handler(req, res) {
         if (!rec) return res.status(404).json({ error: '학생을 찾을 수 없어요.' })
         if (rec.phone !== to) await db.set(sKey(course, id), { ...rec, phone: to })
         const code = await saveReport(html)
-        const f = body.fill || {}
         let failed
         try {
-          failed = await sendTalk(to, talkVariables({ name: rec.name, course: f.course, progress: f.progress, rate: f.rate, vocab: f.vocab, code }))
+          failed = await sendTalk(to, talkVariables({ name: rec.name, start, end, code }))
         } catch {
           // 응답을 못 받으면 이미 나갔을 수도 있다
           return res.status(502).json({ error: '보냈는지 확인하지 못했어요. 다시 보내기 전에 솔라피 발송 내역을 확인해 주세요.' })

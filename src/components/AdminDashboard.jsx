@@ -404,8 +404,8 @@ function StudentReport({ selected, onBack, adminToken }) {
   const done = units.filter((u) => selected.scores[u.id]?.best) // 문법 문제를 끝낸 회차
   const vocabOf = (u) => selected.vocab?.[u.id]
   const pickable = units.filter((u) => selected.scores[u.id]?.best || vocabOf(u)?.best) // 문법·단어 중 하나라도 기록이 있는 회차
-  // 레포트에 넣을 유닛 선택 (기본: 완료한 유닛 전체)
-  const [picked, setPicked] = useState(() => new Set(pickable.map((u) => u.id)))
+  // 레포트에 넣을 회차 (기본: 기록이 있는 가장 최근 주 — 레포트는 일주일에 한 번 보낸다)
+  const [picked, setPicked] = useState(() => new Set(pickable.filter((u) => u.week === pickable.at(-1).week).map((u) => u.id)))
   // 선생님 메모(숙제·안내) — 레포트에 함께 실림
   const [memo, setMemo] = useState('')
   // 틀린 문제 포함 여부(기본 켜짐) + 서버에서 불러온 오답
@@ -431,9 +431,6 @@ function StudentReport({ selected, onBack, adminToken }) {
   const chosen = done.filter((u) => picked.has(u.id))
   const vocabChosen = pickable.filter((u) => picked.has(u.id) && vocabOf(u)?.best)
   const nothing = chosen.length + vocabChosen.length === 0
-  const avgPct = chosen.length
-    ? Math.round(chosen.reduce((s, u) => s + (selected.scores[u.id].best.percent || 0), 0) / chosen.length)
-    : 0
   // 선택된 유닛 안에서 아직 남아있는 오답을 실제 문제로 해석
   const wrongByUnit = chosen
     .map((u) => {
@@ -455,14 +452,12 @@ function StudentReport({ selected, onBack, adminToken }) {
   const now = new Date()
   const dateStr = `${now.getFullYear()}. ${now.getMonth() + 1}. ${now.getDate()}.`
 
-  // 알림톡 글에 들어가는 값
-  const passed = vocabChosen.filter((u) => vocabStatus(vocabOf(u)).key === 'pass').length
+  // 알림톡 글에 들어가는 값 — 기간은 고른 회차의 첫날과 마지막 날
+  const pickedUnits = pickable.filter((u) => picked.has(u.id))
   const talkFill = {
     name: selected.name,
-    course: courseName(selected.course),
-    progress: `${done.length}/${units.length}회차 완료`,
-    rate: chosen.length ? `${avgPct}%` : '아직 없음',
-    vocab: vocabChosen.length ? `${vocabChosen.length}회 응시, ${passed}회 통과` : '아직 없음',
+    start: pickedUnits[0]?.date,
+    end: pickedUnits.at(-1)?.date,
   }
 
   // 레포트 한 장 — 아래 미리보기·PDF·어머님이 여는 주소가 모두 같은 것
@@ -473,7 +468,7 @@ function StudentReport({ selected, onBack, adminToken }) {
     done: done.length,
     total: units.length,
     memo: memo.trim(),
-    units: pickable.filter((u) => picked.has(u.id)).map((u) => {
+    units: pickedUnits.map((u) => {
       const v = vocabOf(u)
       return {
         unit: u.unit, title: u.title, date: u.date, concept: u.concept,
@@ -594,7 +589,7 @@ function StudentReport({ selected, onBack, adminToken }) {
           <span className="unit-pick-title">학부모 알림톡</span>
           <span className="muted small">{talk?.sent?.[0] ? `최근 보냄 ${sentAt(talk.sent[0].at)}` : '아직 안 보냄'}</span>
         </div>
-        <pre className="talk-preview">{talkPreview(talkFill)}</pre>
+        <pre className="talk-preview">{nothing ? '위에서 레포트에 넣을 회차를 먼저 골라 주세요.' : talkPreview(talkFill)}</pre>
         <input
           className="talk-phone"
           type="tel"
